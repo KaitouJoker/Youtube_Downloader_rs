@@ -148,6 +148,9 @@ pub struct UiStrings {
     pub settings_appearance_title: &'static str,
     pub settings_theme_dark: &'static str,
     pub settings_theme_light: &'static str,
+    pub settings_ui_scale_title: &'static str,
+    pub settings_ui_scale_hint: &'static str,
+    pub btn_reset_scale: &'static str,
     pub settings_folder_title: &'static str,
     pub settings_folder_hint: &'static str,
     pub settings_ytdlp_title: &'static str,
@@ -288,6 +291,9 @@ pub static KO_STRINGS: UiStrings = UiStrings {
     settings_appearance_title: "화면 테마",
     settings_theme_dark: "Fluent 다크",
     settings_theme_light: "Fluent 라이트",
+    settings_ui_scale_title: "UI 크기 / 글꼴 크기",
+    settings_ui_scale_hint: "텍스트와 요소 크기를 조절합니다 (80%~150%). 즉시 적용되며 자동 저장됩니다.",
+    btn_reset_scale: "100% 초기화",
     settings_folder_title: "기본 / 최근 다운로드 폴더",
     settings_folder_hint: "마지막으로 선택한 폴더가 기본 경로로 저장됩니다.",
     settings_ytdlp_title: "yt-dlp 버전 관리",
@@ -427,6 +433,9 @@ pub static EN_STRINGS: UiStrings = UiStrings {
     settings_appearance_title: "Appearance",
     settings_theme_dark: "Fluent Dark",
     settings_theme_light: "Fluent Light",
+    settings_ui_scale_title: "UI Scale / Font Size",
+    settings_ui_scale_hint: "Adjust text and control sizes (80%–150%). Applies immediately and saves automatically.",
+    btn_reset_scale: "100% Reset",
     settings_folder_title: "Default / Recent Download Folder",
     settings_folder_hint: "Your most recently selected folder is remembered automatically.",
     settings_ytdlp_title: "yt-dlp Management",
@@ -495,6 +504,9 @@ mod tests {
             assert!(!s.best_quality.is_empty());
             assert!(!s.no_cookies.is_empty());
             assert!(!s.msg_enter_url.is_empty());
+            assert!(!s.settings_ui_scale_title.is_empty());
+            assert!(!s.settings_ui_scale_hint.is_empty());
+            assert!(!s.btn_reset_scale.is_empty());
         }
         assert_eq!(strings(Language::Ko).best_quality, "최고 해상도");
         assert_eq!(strings(Language::Ko).no_cookies, "사용 안 함");

@@ -125,12 +125,45 @@ fn stage_label(stage: DownloadStage, lang: Language) -> &'static str {
     }
 }
 
+fn format_badge_label(item: &QueueItem) -> String {
+    let fmt = item.output_format.as_str().to_ascii_uppercase();
+    if item.output_format.is_audio_only() {
+        return fmt;
+    }
+    if let Some(h) = item.max_height {
+        return format!("{fmt} · {h}p");
+    }
+    if !item.resolution_label.is_empty() {
+        return format!("{fmt} · {}", item.resolution_label);
+    }
+    fmt
+}
+
+fn snapshot_queue_options(app: &AppWindow, st: &UiState) -> (OutputFormat, Option<u32>, String) {
+    let output_format = index_to_format(app.get_format_index());
+    if output_format.is_audio_only() {
+        return (output_format, None, String::new());
+    }
+    let res_idx = app.get_resolution_index();
+    if res_idx > 0 {
+        if let Some(res) = st
+            .analyzed_video
+            .as_ref()
+            .and_then(|v| v.resolutions.get((res_idx - 1) as usize))
+        {
+            return (output_format, res.height, res.label.clone());
+        }
+    }
+    (output_format, None, String::new())
+}
+
 fn to_queue_row(idx: usize, item: &QueueItem, lang: Language) -> QueueRowData {
     QueueRowData {
         id: item.id as i32,
         index_label: format!("#{}", idx + 1).into(),
         title: item.title.clone().into(),
         url: item.url.clone().into(),
+        format_label: format_badge_label(item).into(),
         checked: item.checked,
         stage_code: stage_code(item.stage),
         stage_label: stage_label(item.stage, lang).into(),
@@ -279,6 +312,9 @@ fn apply_strings(app: &AppWindow, lang: Language) {
     gs.set_settings_theme_title(s.settings_appearance_title.into());
     gs.set_theme_dark(s.settings_theme_dark.into());
     gs.set_theme_light(s.settings_theme_light.into());
+    gs.set_settings_ui_scale_title(s.settings_ui_scale_title.into());
+    gs.set_settings_ui_scale_desc(s.settings_ui_scale_hint.into());
+    gs.set_btn_reset_scale(s.btn_reset_scale.into());
     gs.set_settings_folder_title(s.settings_folder_title.into());
     gs.set_settings_folder_desc(s.settings_folder_hint.into());
 
@@ -324,6 +360,25 @@ fn apply_theme(app: &AppWindow, dark: bool) {
     app.set_is_dark_mode(dark);
     app.invoke_apply_theme_mode(dark);
     apply_windows_dark_titlebar(dark);
+}
+
+fn apply_ui_scale(app: &AppWindow, scale: f32) {
+    let clamped = config::clamp_ui_scale(scale);
+    app.invoke_apply_ui_scale(clamped);
+}
+
+fn step_ui_scale(current: f32, delta: f32) -> f32 {
+    let pct = ((current + delta) * 100.0 / 5.0).round() * 5.0;
+    config::clamp_ui_scale(pct / 100.0)
+}
+
+fn update_ui_scale(app_opt: Option<AppWindow>, st: &mut UiState, new_scale: f32) {
+    let _ = st.config.set_ui_scale(new_scale);
+    let applied = st.config.ui_scale;
+    if let Some(app) = app_opt {
+        apply_ui_scale(&app, applied);
+        app.set_status_text(i18n::strings(st.lang).msg_settings_saved.into());
+    }
 }
 
 fn rebuild_queue_ui(app: &AppWindow, state: &UiState) {
@@ -771,8 +826,9 @@ fn main() -> Result<(), slint::PlatformError> {
         *slot.borrow_mut() = Some(state.clone());
     });
 
-    // Apply initial theme, strings, and config values
+    // Apply initial theme, scale, strings, and config values
     apply_theme(&app, dark);
+    apply_ui_scale(&app, config.ui_scale);
     apply_strings(&app, lang);
     app.set_format_index(format_to_index(config.output_format));
     app.set_cookie_index(cookie_to_index(config.cookie_browser));
@@ -1035,7 +1091,8 @@ fn main() -> Result<(), slint::PlatformError> {
             };
             let id = st.next_queue_id;
             st.next_queue_id += 1;
-            st.queue.push(QueueItem::new(id, url, title));
+            let (fmt, max_h, res_label) = snapshot_queue_options(&app, &st);
+            st.queue.push(QueueItem::with_options(id, url, title, fmt, max_h, res_label));
             rebuild_queue_ui(&app, &st);
             refresh_progress_ui(&app, &st);
             app.set_status_text(s.msg_added_to_queue.into());
@@ -1047,6 +1104,7 @@ fn main() -> Result<(), slint::PlatformError> {
         app.on_add_multiple_submitted(move |text| {
             let Some(app) = weak.upgrade() else { return };
             let mut st = state_c.borrow_mut();
+            let (fmt, max_h, res_label) = snapshot_queue_options(&app, &st);
             let mut added = 0usize;
             for line in text.lines() {
                 let u = line.trim();
@@ -1055,7 +1113,14 @@ fn main() -> Result<(), slint::PlatformError> {
                 }
                 let id = st.next_queue_id;
                 st.next_queue_id += 1;
-                st.queue.push(QueueItem::new(id, u, u));
+                st.queue.push(QueueItem::with_options(
+                    id,
+                    u,
+                    u,
+                    fmt,
+                    max_h,
+                    res_label.clone(),
+                ));
                 added += 1;
             }
             if added > 0 {
@@ -1350,10 +1415,18 @@ fn main() -> Result<(), slint::PlatformError> {
                 return;
             }
             let count = selected.len();
+            let (fmt, max_h, res_label) = snapshot_queue_options(&app, &st);
             for (u, t) in selected {
                 let id = st.next_queue_id;
                 st.next_queue_id += 1;
-                st.queue.push(QueueItem::new(id, u, t));
+                st.queue.push(QueueItem::with_options(
+                    id,
+                    u,
+                    t,
+                    fmt,
+                    max_h,
+                    res_label.clone(),
+                ));
             }
             app.set_show_playlist_modal(false);
             rebuild_queue_ui(&app, &st);
@@ -1547,6 +1620,23 @@ fn main() -> Result<(), slint::PlatformError> {
                 refresh_settings_ui(&app, &st);
                 app.set_status_text(i18n::strings(st.lang).msg_settings_saved.into());
             }
+        });
+    }
+    {
+        let weak = app.as_weak();
+        let state_c = state.clone();
+        app.on_ui_scale_delta(move |delta| {
+            let mut st = state_c.borrow_mut();
+            let next = step_ui_scale(st.config.ui_scale, delta);
+            update_ui_scale(weak.upgrade(), &mut st, next);
+        });
+    }
+    {
+        let weak = app.as_weak();
+        let state_c = state.clone();
+        app.on_ui_scale_set(move |scale| {
+            let mut st = state_c.borrow_mut();
+            update_ui_scale(weak.upgrade(), &mut st, scale);
         });
     }
     {
@@ -1797,4 +1887,47 @@ fn main() -> Result<(), slint::PlatformError> {
     }
 
     app.run()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn format_badge_label_renders_compact_pills() {
+        let mp4_best = QueueItem::with_options(1, "u", "t", OutputFormat::Mp4, None, "");
+        assert_eq!(format_badge_label(&mp4_best), "MP4");
+
+        let mp4_1080 = QueueItem::with_options(
+            2,
+            "u",
+            "t",
+            OutputFormat::Mp4,
+            Some(1080),
+            "FHD (1080P) — 1080p [avc1]",
+        );
+        assert_eq!(format_badge_label(&mp4_1080), "MP4 · 1080p");
+
+        let mkv_4k = QueueItem::with_options(
+            3,
+            "u",
+            "t",
+            OutputFormat::Mkv,
+            Some(2160),
+            "4K — 2160p [vp09]",
+        );
+        assert_eq!(format_badge_label(&mkv_4k), "MKV · 2160p");
+
+        let mp3 = QueueItem::with_options(4, "u", "t", OutputFormat::Mp3, Some(1080), "1080p");
+        assert_eq!(format_badge_label(&mp3), "MP3");
+    }
+
+    #[test]
+    fn step_ui_scale_snaps_and_clamps_to_bounds() {
+        assert!((step_ui_scale(1.0, 0.05) - 1.05).abs() < 1e-6);
+        assert!((step_ui_scale(1.05, 0.05) - 1.10).abs() < 1e-6);
+        assert!((step_ui_scale(1.0, -0.05) - 0.95).abs() < 1e-6);
+        assert!((step_ui_scale(0.80, -0.05) - 0.80).abs() < 1e-6);
+        assert!((step_ui_scale(1.50, 0.05) - 1.50).abs() < 1e-6);
+    }
 }

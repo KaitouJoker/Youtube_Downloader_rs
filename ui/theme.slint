@@ -1,5 +1,6 @@
 export global Theme {
     in-out property <bool> dark-mode: true;
+    in-out property <float> ui-scale: 1.0;
 
     // Fluent Mica / Acrylic inspired surface hierarchy
     out property <color> bg-window: dark-mode ? #1C1C1F : #F3F3F3;
@@ -121,6 +122,9 @@ export global Strings {
     in-out property <string> settings-theme-title: "Appearance";
     in-out property <string> theme-dark: "Fluent Dark";
     in-out property <string> theme-light: "Fluent Light";
+    in-out property <string> settings-ui-scale-title: "UI Scale / Font Size";
+    in-out property <string> settings-ui-scale-desc: "Adjust text and control sizes (80%–150%). Applies immediately and saves automatically.";
+    in-out property <string> btn-reset-scale: "100% Reset";
     in-out property <string> settings-folder-title: "Default / Recent Download Folder";
     in-out property <string> settings-folder-desc: "Your most recently selected folder is remembered automatically.";
 
@@ -153,9 +157,9 @@ export component StageBadge inherits Rectangle {
     in property <string> text;
     in property <int> stage-code; // 0=waiting, 1..4=active, 5=done, 6=error, 7=cancelled
 
-    height: 22px;
-    min-width: 72px;
-    border-radius: 11px;
+    height: 22px * Theme.ui-scale;
+    min-width: 72px * Theme.ui-scale;
+    border-radius: 11px * Theme.ui-scale;
     background: stage-code == 5 ? Theme.success-bg
               : stage-code == 6 ? Theme.error-bg
               : stage-code == 7 ? Theme.warning-bg
@@ -163,13 +167,13 @@ export component StageBadge inherits Rectangle {
               : Theme.neutral-bg;
 
     HorizontalLayout {
-        padding-left: 10px;
-        padding-right: 10px;
+        padding-left: 10px * Theme.ui-scale;
+        padding-right: 10px * Theme.ui-scale;
         alignment: center;
 
         Text {
             text: root.text;
-            font-size: 11px;
+            font-size: 11px * Theme.ui-scale;
             font-weight: 600;
             vertical-alignment: center;
             horizontal-alignment: center;
@@ -182,14 +186,40 @@ export component StageBadge inherits Rectangle {
     }
 }
 
+export component FormatBadge inherits Rectangle {
+    in property <string> text;
+
+    height: 22px * Theme.ui-scale;
+    border-radius: 11px * Theme.ui-scale;
+    background: Theme.accent-subtle;
+    border-width: 1px;
+    border-color: Theme.border-subtle;
+
+    HorizontalLayout {
+        padding-left: 8px * Theme.ui-scale;
+        padding-right: 8px * Theme.ui-scale;
+        alignment: center;
+
+        Text {
+            text: root.text;
+            font-size: 10.5px * Theme.ui-scale;
+            font-weight: 600;
+            color: Theme.accent;
+            vertical-alignment: center;
+            horizontal-alignment: center;
+        }
+    }
+}
+
 export component SegmentedTabButton inherits Rectangle {
     in property <string> text;
     in property <bool> active;
     in property <bool> enabled: true;
+    in property <length> min-tab-width: 96px * Theme.ui-scale;
     callback clicked;
 
-    height: 30px;
-    min-width: 96px;
+    height: 30px * Theme.ui-scale;
+    min-width: root.min-tab-width;
     border-radius: 6px;
     background: active ? Theme.bg-card
               : touch.has-hover && enabled ? Theme.bg-subtle-hover
@@ -200,13 +230,13 @@ export component SegmentedTabButton inherits Rectangle {
     animate background { duration: 120ms; }
 
     HorizontalLayout {
-        padding-left: 14px;
-        padding-right: 14px;
+        padding-left: 12px * Theme.ui-scale;
+        padding-right: 12px * Theme.ui-scale;
         alignment: center;
 
         Text {
             text: root.text;
-            font-size: 12px;
+            font-size: 12px * Theme.ui-scale;
             font-weight: active ? 600 : 500;
             vertical-alignment: center;
             horizontal-alignment: center;
@@ -225,8 +255,8 @@ export component FluentCheckBox inherits Rectangle {
     in property <bool> checked;
     callback toggled(bool); // passes shift modifier
 
-    width: 18px;
-    height: 18px;
+    width: 18px * Theme.ui-scale;
+    height: 18px * Theme.ui-scale;
     border-radius: 4px;
     background: checked ? Theme.accent
               : touch.has-hover ? Theme.bg-subtle-hover
@@ -238,7 +268,7 @@ export component FluentCheckBox inherits Rectangle {
 
     if checked : Text {
         text: "✓";
-        font-size: 12px;
+        font-size: 12px * Theme.ui-scale;
         font-weight: 800;
         color: Theme.accent-text;
         horizontal-alignment: center;

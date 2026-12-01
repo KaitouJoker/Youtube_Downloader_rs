@@ -185,10 +185,65 @@ fn configure_subprocess(
     #[cfg(windows)]
     cmd.creation_flags(CREATE_NO_WINDOW);
 
+    // Prevent GUI-subsystem children from inheriting an invalid console stdin handle.
+    cmd.stdin(Stdio::null());
     cmd.env("PYTHONUTF8", "1");
     cmd.env("PYTHONIOENCODING", "utf-8");
+    cmd.env("NO_COLOR", "1");
     cmd.env("PATH", build_subprocess_env_path(yt_dlp, ffmpeg, deno));
     cmd.kill_on_drop(true);
+}
+
+#[cfg(windows)]
+fn decode_windows_acp(bytes: &[u8]) -> Option<String> {
+    use windows_sys::Win32::Globalization::{MultiByteToWideChar, CP_ACP, MB_ERR_INVALID_CHARS};
+
+    if bytes.is_empty() {
+        return Some(String::new());
+    }
+    let len_i32 = i32::try_from(bytes.len()).ok()?;
+    // SAFETY: `bytes` is a valid non-empty slice for the duration of both Win32 calls.
+    let wide_len = unsafe {
+        MultiByteToWideChar(
+            CP_ACP,
+            MB_ERR_INVALID_CHARS,
+            bytes.as_ptr(),
+            len_i32,
+            std::ptr::null_mut(),
+            0,
+        )
+    };
+    if wide_len <= 0 {
+        return None;
+    }
+    let mut wide = vec![0u16; wide_len as usize];
+    let written = unsafe {
+        MultiByteToWideChar(
+            CP_ACP,
+            MB_ERR_INVALID_CHARS,
+            bytes.as_ptr(),
+            len_i32,
+            wide.as_mut_ptr(),
+            wide_len,
+        )
+    };
+    if written <= 0 {
+        return None;
+    }
+    String::from_utf16(&wide[..written as usize]).ok()
+}
+
+/// Decode subprocess output bytes as UTF-8, falling back to the Windows active code page
+/// (e.g. CP949) and finally lossy UTF-8 so non-UTF-8 bytes never abort pipe reading.
+fn decode_subprocess_line(bytes: &[u8]) -> String {
+    if let Ok(s) = std::str::from_utf8(bytes) {
+        return s.to_owned();
+    }
+    #[cfg(windows)]
+    if let Some(decoded) = decode_windows_acp(bytes) {
+        return decoded;
+    }
+    String::from_utf8_lossy(bytes).into_owned()
 }
 
 fn truncate_chars(text: &str, max_chars: usize) -> String {
@@ -281,6 +336,7 @@ async fn run_yt_dlp_stdout(
     action_label: &str,
 ) -> Result<String, String> {
     let mut cmd = Command::new(yt_dlp);
+    cmd.args(["--encoding", "utf-8"]);
     cmd.args(args);
     if let Some(browser) = cookie.yt_dlp_arg() {
         cmd.args(["--cookies-from-browser", browser]);
@@ -332,7 +388,7 @@ async fn run_yt_dlp_stdout(
     let stderr_bytes = stderr_task.await.unwrap_or_default();
 
     if !status.success() {
-        let stderr = String::from_utf8_lossy(&stderr_bytes).trim().to_string();
+        let stderr = decode_subprocess_line(&stderr_bytes).trim().to_string();
         let msg = if stderr.is_empty() {
             format!("yt-dlp exited with status {status}")
         } else {
@@ -341,7 +397,7 @@ async fn run_yt_dlp_stdout(
         return Err(msg);
     }
 
-    Ok(String::from_utf8_lossy(&stdout_bytes).into_owned())
+    Ok(decode_subprocess_line(&stdout_bytes))
 }
 
 /// Analyze a single video URL using `yt-dlp --dump-json --no-download --no-playlist` (60s timeout).
@@ -816,11 +872,11 @@ pub fn parse_progress_line(line: &str, item: &mut QueueItem, is_mp3: bool) {
 }
 
 fn build_yt_dlp_download_args(
-    url: &str,
+    item: &QueueItem,
     options: &DownloadOptions,
     ffmpeg: Option<&Path>,
 ) -> Vec<String> {
-    let is_mp3 = options.output_format.is_audio_only();
+    let is_mp3 = item.output_format.is_audio_only();
     let output_template = options
         .save_dir
         .join("%(title)s_%(uploader)s.%(ext)s")
@@ -842,11 +898,11 @@ fn build_yt_dlp_download_args(
             "--write-info-json".to_string(),
         ]);
     } else {
-        let fmt_selector = match options.max_height {
+        let fmt_selector = match item.max_height {
             Some(h) if h > 0 => format!("bestvideo[height<={h}]+bestaudio/best[height<={h}]"),
             _ => "bestvideo+bestaudio/best".to_string(),
         };
-        let ext = options.output_format.as_str();
+        let ext = item.output_format.as_str();
         args.extend([
             "-f".to_string(),
             fmt_selector,
@@ -874,11 +930,13 @@ fn build_yt_dlp_download_args(
     args.extend([
         "-o".to_string(),
         output_template,
+        "--encoding".to_string(),
+        "utf-8".to_string(),
         "--newline".to_string(),
         "--no-playlist".to_string(),
         "--progress".to_string(),
         "--no-overwrites".to_string(),
-        url.to_string(),
+        item.url.clone(),
     ]);
 
     args
@@ -1059,7 +1117,7 @@ pub async fn download_item(
         return Err(item.error_msg.clone());
     }
 
-    let is_mp3 = options.output_format.is_audio_only();
+    let is_mp3 = item.output_format.is_audio_only();
     item.download_pass = 0;
     item.stage = if is_mp3 {
         DownloadStage::Mp3Download
@@ -1079,7 +1137,7 @@ pub async fn download_item(
         cb(item);
     }
 
-    let args = build_yt_dlp_download_args(&item.url, options, ffmpeg);
+    let args = build_yt_dlp_download_args(item, options, ffmpeg);
     let mut cmd = Command::new(yt_dlp);
     cmd.args(&args)
         .stdout(Stdio::piped())
@@ -1111,41 +1169,51 @@ pub async fn download_item(
         if let Some(mut err) = stderr {
             let _ = err.read_to_end(&mut buf).await;
         }
-        String::from_utf8_lossy(&buf).to_string()
+        decode_subprocess_line(&buf)
     });
 
     let mut was_cancelled = false;
     if let Some(out) = stdout {
-        let mut lines = BufReader::new(out).lines();
+        // Read raw bytes instead of UTF-8 strict `lines()` so Windows ACP/CP949
+        // output never triggers InvalidData and prematurely closes the stdout pipe.
+        let mut reader = BufReader::new(out);
+        let mut raw_buf = Vec::new();
         loop {
-            let next_line = if let Some(ctrl) = cancel {
+            raw_buf.clear();
+            let read_res = if let Some(ctrl) = cancel {
                 tokio::select! {
                     biased;
                     _ = ctrl.cancelled() => {
                         was_cancelled = true;
                         break;
                     }
-                    res = lines.next_line() => res,
+                    res = reader.read_until(b'\n', &mut raw_buf) => res,
                 }
             } else {
-                lines.next_line().await
+                reader.read_until(b'\n', &mut raw_buf).await
             };
 
-            match next_line {
-                Ok(Some(raw_line)) => {
-                    let line = raw_line.trim();
-                    if line.is_empty() {
-                        continue;
-                    }
-                    if line.contains("has already been downloaded") {
-                        item.conflict_detected = true;
-                    }
-                    parse_progress_line(line, item, is_mp3);
-                    if let Some(cb) = on_update {
-                        cb(item);
+            match read_res {
+                Ok(0) => break,
+                Ok(_) => {
+                    for chunk in raw_buf.split(|&b| b == b'\r' || b == b'\n') {
+                        if chunk.is_empty() {
+                            continue;
+                        }
+                        let decoded = decode_subprocess_line(chunk);
+                        let line = decoded.trim();
+                        if line.is_empty() {
+                            continue;
+                        }
+                        if line.contains("has already been downloaded") {
+                            item.conflict_detected = true;
+                        }
+                        parse_progress_line(line, item, is_mp3);
+                        if let Some(cb) = on_update {
+                            cb(item);
+                        }
                     }
                 }
-                Ok(None) => break,
                 Err(_) => break,
             }
         }
@@ -1688,6 +1756,14 @@ mod tests {
         let save_dir = PathBuf::from("D:\\Downloads");
         let ffmpeg = PathBuf::from("D:\\bin\\ffmpeg.exe");
 
+        let video_item = QueueItem::with_options(
+            1,
+            "https://youtu.be/abc",
+            "Video",
+            crate::types::OutputFormat::Mp4,
+            Some(1440),
+            "2K (1440P)",
+        );
         let video_opts = DownloadOptions {
             output_format: crate::types::OutputFormat::Mp4,
             max_height: Some(1440),
@@ -1695,15 +1771,24 @@ mod tests {
             cookie_browser: CookieBrowser::Chrome,
             parallel_workers: 4,
         };
-        let v_args = build_yt_dlp_download_args("https://youtu.be/abc", &video_opts, Some(&ffmpeg));
+        let v_args = build_yt_dlp_download_args(&video_item, &video_opts, Some(&ffmpeg));
         assert!(v_args.windows(2).any(|w| w == ["-f", "bestvideo[height<=1440]+bestaudio/best[height<=1440]"]));
         assert!(v_args.windows(2).any(|w| w == ["--merge-output-format", "mp4"]));
         assert!(v_args.windows(2).any(|w| w == ["--recode-video", "mp4"]));
         assert!(v_args.windows(2).any(|w| w == ["--ffmpeg-location", "D:\\bin"]));
         assert!(v_args.windows(2).any(|w| w == ["--cookies-from-browser", "chrome"]));
+        assert!(v_args.windows(2).any(|w| w == ["--encoding", "utf-8"]));
         assert!(v_args.contains(&"--no-overwrites".to_string()));
         assert_eq!(v_args.last().map(String::as_str), Some("https://youtu.be/abc"));
 
+        let mp3_item = QueueItem::with_options(
+            2,
+            "https://youtu.be/xyz",
+            "Audio",
+            crate::types::OutputFormat::Mp3,
+            None,
+            "",
+        );
         let mp3_opts = DownloadOptions {
             output_format: crate::types::OutputFormat::Mp3,
             max_height: None,
@@ -1711,12 +1796,77 @@ mod tests {
             cookie_browser: CookieBrowser::None,
             parallel_workers: 2,
         };
-        let a_args = build_yt_dlp_download_args("https://youtu.be/xyz", &mp3_opts, None);
+        let a_args = build_yt_dlp_download_args(&mp3_item, &mp3_opts, None);
         assert!(a_args.contains(&"-x".to_string()));
         assert!(a_args.windows(2).any(|w| w == ["--audio-format", "mp3"]));
         assert!(a_args.windows(2).any(|w| w == ["--convert-thumbnails", "png"]));
+        assert!(a_args.windows(2).any(|w| w == ["--encoding", "utf-8"]));
         assert!(a_args.contains(&"--write-info-json".to_string()));
         assert!(!a_args.contains(&"--cookies-from-browser".to_string()));
+    }
+
+    #[test]
+    fn test_mixed_queue_items_build_distinct_args() {
+        let shared_options = DownloadOptions {
+            output_format: crate::types::OutputFormat::Mkv,
+            max_height: Some(360),
+            save_dir: PathBuf::from("D:\\Downloads"),
+            cookie_browser: CookieBrowser::None,
+            parallel_workers: 4,
+        };
+
+        let mut item_mp4 = QueueItem::with_options(
+            1,
+            "https://youtu.be/video1080",
+            "Video 1080p",
+            crate::types::OutputFormat::Mp4,
+            Some(1080),
+            "FHD (1080P)",
+        );
+        let item_mp3 = QueueItem::with_options(
+            2,
+            "https://youtu.be/audio_only",
+            "Audio MP3",
+            crate::types::OutputFormat::Mp3,
+            None,
+            "",
+        );
+
+        let args_1 = build_yt_dlp_download_args(&item_mp4, &shared_options, None);
+        assert!(args_1
+            .windows(2)
+            .any(|w| w == ["-f", "bestvideo[height<=1080]+bestaudio/best[height<=1080]"]));
+        assert!(args_1
+            .windows(2)
+            .any(|w| w == ["--merge-output-format", "mp4"]));
+        assert!(args_1
+            .windows(2)
+            .any(|w| w == ["--recode-video", "mp4"]));
+        assert!(!args_1.contains(&"-x".to_string()));
+
+        let args_2 = build_yt_dlp_download_args(&item_mp3, &shared_options, None);
+        assert!(args_2.contains(&"-x".to_string()));
+        assert!(args_2.windows(2).any(|w| w == ["--audio-format", "mp3"]));
+        assert!(!args_2.contains(&"-f".to_string()));
+        assert!(!args_2.contains(&"--recode-video".to_string()));
+
+        item_mp4.stage = DownloadStage::Error;
+        item_mp4.reset_for_retry();
+        assert_eq!(item_mp4.output_format, crate::types::OutputFormat::Mp4);
+        assert_eq!(item_mp4.max_height, Some(1080));
+        assert_eq!(item_mp4.resolution_label, "FHD (1080P)");
+    }
+
+    #[test]
+    fn test_decode_subprocess_line_handles_utf8_and_non_utf8() {
+        let utf8 = "[download] Destination: [MV] TAK - ‘PPPP’ feat. 初音ミク.mp4";
+        assert_eq!(decode_subprocess_line(utf8.as_bytes()), utf8);
+
+        // Simulated non-UTF-8 bytes (e.g. Windows CP949 `‘` = 0xA1 0xAE) must decode cleanly.
+        let non_utf8 = b"[download] Destination: \xA1\xAETAK\xA1\xAF.mp4";
+        let decoded = decode_subprocess_line(non_utf8);
+        assert!(decoded.starts_with("[download] Destination: "));
+        assert!(decoded.contains("TAK"));
     }
 
     #[test]

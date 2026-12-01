@@ -2,13 +2,13 @@
 
 [English](README.md) | **한국어**
 
-기존 Python 기반 `Youtube_Downloader`를 Rust와 **Fluent Design** UI([Slint](https://slint.dev/)), 비동기 런타임([Tokio](https://tokio.rs/))으로 네이티브 포팅한 Windows 데스크톱 YouTube 다운로더(`youtube_downloader_rs` `v0.1.0`)입니다. **Python, Node.js 등 별도의 개발 환경 없이** 단독 실행 파일 하나로 바로 사용할 수 있습니다.
+기존 Python 기반 `Youtube_Downloader`를 Rust와 **Fluent Design** UI([Slint](https://slint.dev/)), 비동기 런타임([Tokio](https://tokio.rs/))으로 네이티브 포팅한 Windows 데스크톱 YouTube 다운로더(`youtube_downloader_rs` `v0.1.1`)입니다. **Python, Node.js 등 별도의 개발 환경 없이** 단독 실행 파일 하나로 바로 사용할 수 있습니다.
 
 ---
 
 ## 주요 기능
 
-- **Fluent Design UI 및 테마**: Slint Fluent 스타일 기반의 **Fluent 다크** / **Fluent 라이트** 테마를 제공하며, Windows DWM API를 통해 창 제목 표시줄(타이틀바) 테마도 자동으로 동기화됩니다.
+- **Fluent Design UI, 테마 및 배율 조절**: Slint Fluent 스타일 기반의 **Fluent 다크** / **Fluent 라이트** 테마를 제공하며, Windows DWM API를 통한 타이틀바 테마 동기화와 재시작 없는 **UI 및 글꼴 배율(`80%–150%`)** 조절 및 저장을 지원합니다.
 - **OS 언어 자동 감지 및 즉시 전환**: 첫 실행 시 Windows UI 언어를 감지하여 한국어 OS에서는 **한국어**, 그 외 환경에서는 **English**로 시작하며, **설정**에서 재시작 없이 즉시 언어를 전환하고 저장할 수 있습니다.
 - **최근 다운로드 폴더 기억**: 다운로드 옵션 또는 설정에서 변경한 저장 폴더가 `config.json`에 자동 저장되어 다음 실행 시 그대로 유지됩니다.
 - **개발 환경 불필요 (독립 실행 구성)**:
@@ -21,6 +21,7 @@
   - 브라우저 쿠키 연동(`chrome`, `edge`, `firefox`, `brave`, `opera`, `vivaldi`, `safari`)을 지원합니다.
 - **병렬 대기열 및 플레이리스트 도구**:
   - 동시 작업 수(`1~32`) 조절, 항목별/전체 진행률 및 속도(십진 단위 `KB`/`MB`/`GB`/`TB`) 표시, 오류 재시도, 프로세스 트리 전체 중단(`taskkill /T /F`), 완료 로그(`download_log_YYYYMMDD_HHMMSS.txt`) 저장을 지원합니다.
+  - **항목별 형식·해상도 스냅샷**: 대기열에 추가하는 시점의 출력 형식과 해상도를 항목마다 개별 캡처하여(대기열 행에 `MP4 · 1080p`, `MP3` 배지 표시) 한 대기열에 서로 다른 형식·해상도를 섞어 다운로드할 수 있습니다.
   - 대기열 및 플레이리스트 목록에서 **Shift+클릭** 범위 선택을 지원합니다.
   - 플레이리스트 창의 **누락된 항목만 선택** 버튼은 저장 폴더의 기존 파일명과 2단계 1:1 유사도 매칭을 수행해 아직 받지 않은 영상만 자동으로 선택합니다.
 
@@ -30,14 +31,14 @@
 
 ### 방법 1: Windows 단독 실행 파일 사용 (권장)
 
-1. [릴리스 노트](Release/Release%20v0.1.0.md) 또는 배포 패키지에서 `youtube_downloader_rs.exe`를 내려받습니다.
+1. [릴리스 노트](Release/Release%20v0.1.1.md) 또는 배포 패키지에서 `youtube_downloader_rs.exe`를 내려받습니다.
 2. `youtube_downloader_rs.exe`를 바로 실행합니다. **Python, Node.js, FFmpeg 등을 미리 설치할 필요가 없습니다.**
 3. 첫 실행 시 필요한 런타임 파일이 `%LOCALAPPDATA%\youtube_downloader_rs\` 아래에 자동으로 준비됩니다:
    - **FFmpeg (`9.0.2`)**: 실행 파일 내장 데이터에서 `%LOCALAPPDATA%\youtube_downloader_rs\bin\ffmpeg.exe`로 자동 추출됩니다(`ffmpeg.stamp`로 버전 무결성 확인).
    - **`yt-dlp.exe`**: **시작 시 자동 업데이트**가 켜져 있으면 GitHub Releases에서 최신 버전을 받아 `%LOCALAPPDATA%\youtube_downloader_rs\tools\yt-dlp\<태그>\yt-dlp.exe`에 자동 설치합니다.
    - **`Deno` JS 런타임**: 시스템에 `deno.exe`가 없는 경우 **설정 → 런타임 구성 요소**에서 **설치 / 복구** 버튼을 누르면 `%LOCALAPPDATA%\youtube_downloader_rs\bin\deno.exe`로 자동 다운로드·추출됩니다.
 
-> **참고:** 언어, 테마, 저장 폴더, 출력 형식, 쿠키 브라우저, 동시 작업 수, `yt-dlp` 버전 설정은 `%APPDATA%\youtube_downloader_rs\config.json`에 저장됩니다.
+> **참고:** 언어, 테마, UI 배율, 저장 폴더, 출력 형식, 쿠키 브라우저, 동시 작업 수, `yt-dlp` 버전 설정은 `%APPDATA%\youtube_downloader_rs\config.json`에 저장됩니다.
 
 ### 방법 2: 소스 코드에서 직접 빌드
 
@@ -78,12 +79,13 @@ cargo test
    - **+ 추가**: 입력창의 URL(분석한 영상이면 제목 포함)을 대기열에 추가합니다.
    - **+ 여러 개 추가**: 한 줄에 하나씩 여러 개의 URL을 붙여넣어 일괄 추가합니다.
    - **+ 플레이리스트**: 플레이리스트 URL을 입력하고 **불러오기**를 누른 뒤 **전체 선택**, **전체 해제**, **누락된 항목만 선택** 또는 **Shift+클릭** 범위 선택으로 원하는 항목을 골라 **선택 항목 추가**를 클릭합니다.
+   - 대기열에 추가할 때 현재 선택된 **출력 형식**과 **해상도**가 항목별로 캡처되어(각 행에 배지로 표시) 이후 옵션을 바꿔도 이미 담은 항목에는 영향을 주지 않습니다.
 4. **다운로드 실행 및 관리**
    - 대기열 항목을 **Shift+클릭**으로 범위 선택해 **선택 삭제**, **완료 제거**, **오류 재시도**, **전체 삭제**를 사용할 수 있습니다.
    - **다운로드**를 누르면 병렬 다운로드가 시작되며, **중단**을 누르면 실행 중인 모든 하위 프로세스까지 즉시 종료됩니다.
    - 작업이 완료되면 저장 폴더에 `download_log_YYYYMMDD_HHMMSS.txt` 로그 파일이 생성됩니다.
-5. **설정 (언어 · 화면 테마 · 기본 폴더)**
-   - **언어**(`한국어` / `English`), **화면 테마**(`Fluent 다크` / `Fluent 라이트`), **기본 / 최근 다운로드 폴더**는 변경 즉시 적용되고 자동 저장됩니다.
+5. **설정 (언어 · 화면 테마 · UI 배율 · 기본 폴더)**
+   - **언어**(`한국어` / `English`), **화면 테마**(`Fluent 다크` / `Fluent 라이트`), **UI 및 글꼴 배율**(`80%–150%`, `−` / `+` 버튼, `85%`–`140%` 프리셋, `100%` 초기화), **기본 / 최근 다운로드 폴더**는 변경 즉시 적용되고 자동 저장됩니다.
 
 ---
 

@@ -9,6 +9,7 @@ import {
 import {
     FluentCard,
     FluentCheckBox,
+    FormatBadge,
     SegmentedTabButton,
     StageBadge,
     Strings,
@@ -147,6 +148,8 @@ export component AppWindow inherits Window {
     // Callbacks: Settings
     callback language-selected(bool); // true = Ko, false = En
     callback theme-selected(bool);    // true = Dark, false = Light
+    callback ui-scale-delta(float);
+    callback ui-scale-set(float);
     callback auto-update-toggled(bool);
     callback check-ytdlp-updates();
     callback update-ytdlp-latest();
@@ -158,15 +161,21 @@ export component AppWindow inherits Window {
         Palette.color-scheme = dark ? ColorScheme.dark : ColorScheme.light;
     }
 
+    public function apply-ui-scale(scale: float) {
+        Theme.ui-scale = scale;
+    }
+
     VerticalLayout {
         // Top Fluent Header Bar
         Rectangle {
-            height: 60px;
+            min-height: 60px * Theme.ui-scale;
             background: Theme.bg-header;
 
             HorizontalLayout {
                 padding-left: 18px;
                 padding-right: 18px;
+                padding-top: 8px;
+                padding-bottom: 8px;
                 spacing: 12px;
 
                 // App Icon
@@ -174,8 +183,8 @@ export component AppWindow inherits Window {
                     alignment: center;
                     Image {
                         source: @image-url("../assets/app.png");
-                        width: 34px;
-                        height: 34px;
+                        width: 34px * Theme.ui-scale;
+                        height: 34px * Theme.ui-scale;
                     }
                 }
 
@@ -187,13 +196,13 @@ export component AppWindow inherits Window {
 
                     Text {
                         text: Strings.app-title;
-                        font-size: 16px;
+                        font-size: 16px * Theme.ui-scale;
                         font-weight: 700;
                         color: Theme.text-primary;
                     }
                     Text {
                         text: Strings.app-subtitle;
-                        font-size: 11px;
+                        font-size: 11px * Theme.ui-scale;
                         color: Theme.text-secondary;
                     }
                 }
@@ -202,18 +211,18 @@ export component AppWindow inherits Window {
                 if root.ytdlp-update-badge != "" : VerticalLayout {
                     alignment: center;
                     Rectangle {
-                        height: 26px;
-                        border-radius: 13px;
+                        height: 26px * Theme.ui-scale;
+                        border-radius: 13px * Theme.ui-scale;
                         background: root.ytdlp-update-badge-is-busy ? Theme.info-bg : Theme.warning-bg;
                         border-width: 1px;
                         border-color: Theme.border-subtle;
 
                         HorizontalLayout {
-                            padding-left: 10px;
-                            padding-right: 10px;
+                            padding-left: 10px * Theme.ui-scale;
+                            padding-right: 10px * Theme.ui-scale;
                             Text {
                                 text: root.ytdlp-update-badge;
-                                font-size: 11px;
+                                font-size: 11px * Theme.ui-scale;
                                 font-weight: 600;
                                 color: root.ytdlp-update-badge-is-busy ? Theme.info-fg : Theme.warning-fg;
                                 vertical-alignment: center;
@@ -231,7 +240,7 @@ export component AppWindow inherits Window {
                 VerticalLayout {
                     alignment: center;
                     Rectangle {
-                        height: 36px;
+                        min-height: 36px * Theme.ui-scale;
                         background: Theme.bg-card-secondary;
                         border-radius: 8px;
                         border-width: 1px;
@@ -322,7 +331,7 @@ export component AppWindow inherits Window {
 
                         Text {
                             text: Strings.info-card-title;
-                            font-size: 12px;
+                            font-size: 12px * Theme.ui-scale;
                             font-weight: 700;
                             color: Theme.text-secondary;
                         }
@@ -352,7 +361,7 @@ export component AppWindow inherits Window {
 
                                     if !root.has-thumbnail : Text {
                                         text: "▶";
-                                        font-size: 26px;
+                                        font-size: 26px * Theme.ui-scale;
                                         color: Theme.text-tertiary;
                                         horizontal-alignment: center;
                                         vertical-alignment: center;
@@ -368,7 +377,7 @@ export component AppWindow inherits Window {
 
                                 Text {
                                     text: root.video-title != "" ? root.video-title : Strings.no-video-analyzed;
-                                    font-size: 13px;
+                                    font-size: 13px * Theme.ui-scale;
                                     font-weight: 600;
                                     color: root.video-title != "" ? Theme.text-primary : Theme.text-tertiary;
                                     wrap: word-wrap;
@@ -376,14 +385,14 @@ export component AppWindow inherits Window {
 
                                 if root.video-meta != "" : Text {
                                     text: root.video-meta;
-                                    font-size: 11px;
+                                    font-size: 11px * Theme.ui-scale;
                                     color: Theme.text-secondary;
                                     wrap: word-wrap;
                                 }
 
                                 if root.max-res-summary != "" : Text {
                                     text: root.max-res-summary;
-                                    font-size: 11px;
+                                    font-size: 11px * Theme.ui-scale;
                                     font-weight: 600;
                                     color: Theme.accent;
                                     wrap: word-wrap;
@@ -402,7 +411,7 @@ export component AppWindow inherits Window {
 
                         Text {
                             text: Strings.options-card-title;
-                            font-size: 12px;
+                            font-size: 12px * Theme.ui-scale;
                             font-weight: 700;
                             color: Theme.text-secondary;
                         }
@@ -415,7 +424,7 @@ export component AppWindow inherits Window {
                                 spacing: 3px;
                                 Text {
                                     text: Strings.label-resolution;
-                                    font-size: 11px;
+                                    font-size: 11px * Theme.ui-scale;
                                     color: Theme.text-secondary;
                                 }
                                 ComboBox {
@@ -432,7 +441,7 @@ export component AppWindow inherits Window {
                                 spacing: 3px;
                                 Text {
                                     text: Strings.label-format;
-                                    font-size: 11px;
+                                    font-size: 11px * Theme.ui-scale;
                                     color: Theme.text-secondary;
                                 }
                                 ComboBox {
@@ -451,14 +460,14 @@ export component AppWindow inherits Window {
                             spacing: 3px;
                             Text {
                                 text: Strings.label-save-folder;
-                                font-size: 11px;
+                                font-size: 11px * Theme.ui-scale;
                                 color: Theme.text-secondary;
                             }
                             HorizontalLayout {
                                 spacing: 6px;
                                 Rectangle {
                                     horizontal-stretch: 1;
-                                    height: 32px;
+                                    min-height: 32px * Theme.ui-scale;
                                     background: Theme.bg-card-secondary;
                                     border-radius: 4px;
                                     border-width: 1px;
@@ -469,7 +478,7 @@ export component AppWindow inherits Window {
                                         padding-right: 8px;
                                         Text {
                                             text: root.save-dir;
-                                            font-size: 11px;
+                                            font-size: 11px * Theme.ui-scale;
                                             color: Theme.text-primary;
                                             overflow: elide;
                                             vertical-alignment: center;
@@ -496,7 +505,7 @@ export component AppWindow inherits Window {
                                 spacing: 3px;
                                 Text {
                                     text: Strings.label-cookies;
-                                    font-size: 11px;
+                                    font-size: 11px * Theme.ui-scale;
                                     color: Theme.text-secondary;
                                 }
                                 ComboBox {
@@ -513,7 +522,7 @@ export component AppWindow inherits Window {
                                 spacing: 3px;
                                 Text {
                                     text: Strings.label-workers;
-                                    font-size: 11px;
+                                    font-size: 11px * Theme.ui-scale;
                                     color: Theme.text-secondary;
                                 }
                                 HorizontalLayout {
@@ -524,15 +533,15 @@ export component AppWindow inherits Window {
                                         clicked => { root.workers-delta(-1); }
                                     }
                                     Rectangle {
-                                        width: 34px;
-                                        height: 32px;
+                                        min-width: 34px * Theme.ui-scale;
+                                        min-height: 32px * Theme.ui-scale;
                                         background: Theme.bg-card-secondary;
                                         border-radius: 4px;
                                         border-width: 1px;
                                         border-color: Theme.border-subtle;
                                         Text {
                                             text: root.parallel-workers;
-                                            font-size: 13px;
+                                            font-size: 13px * Theme.ui-scale;
                                             font-weight: 700;
                                             color: Theme.text-primary;
                                             horizontal-alignment: center;
@@ -546,7 +555,7 @@ export component AppWindow inherits Window {
                                     }
                                     Text {
                                         text: root.cpu-cores-text;
-                                        font-size: 11px;
+                                        font-size: 11px * Theme.ui-scale;
                                         color: Theme.text-tertiary;
                                         vertical-alignment: center;
                                         horizontal-stretch: 1;
@@ -579,26 +588,29 @@ export component AppWindow inherits Window {
                                 spacing: 8px;
                                 Text {
                                     text: Strings.queue-title;
-                                    font-size: 13px;
+                                    font-size: 13px * Theme.ui-scale;
                                     font-weight: 700;
                                     color: Theme.text-primary;
                                     vertical-alignment: center;
                                 }
-                                Rectangle {
-                                    height: 22px;
-                                    min-width: 34px;
-                                    border-radius: 11px;
-                                    background: Theme.accent-subtle;
-                                    HorizontalLayout {
-                                        padding-left: 8px;
-                                        padding-right: 8px;
-                                        Text {
-                                            text: root.queue-count-badge;
-                                            font-size: 11px;
-                                            font-weight: 700;
-                                            color: Theme.accent;
-                                            vertical-alignment: center;
-                                            horizontal-alignment: center;
+                                VerticalLayout {
+                                    alignment: center;
+                                    Rectangle {
+                                        height: 22px * Theme.ui-scale;
+                                        min-width: 34px * Theme.ui-scale;
+                                        border-radius: 11px * Theme.ui-scale;
+                                        background: Theme.accent-subtle;
+                                        HorizontalLayout {
+                                            padding-left: 8px * Theme.ui-scale;
+                                            padding-right: 8px * Theme.ui-scale;
+                                            Text {
+                                                text: root.queue-count-badge;
+                                                font-size: 11px * Theme.ui-scale;
+                                                font-weight: 700;
+                                                color: Theme.accent;
+                                                vertical-alignment: center;
+                                                horizontal-alignment: center;
+                                            }
                                         }
                                     }
                                 }
@@ -663,7 +675,7 @@ export component AppWindow inherits Window {
 
                         if root.queue-items.length == 0 : Text {
                             text: Strings.queue-empty-hint;
-                            font-size: 12px;
+                            font-size: 12px * Theme.ui-scale;
                             color: Theme.text-tertiary;
                             horizontal-alignment: center;
                             vertical-alignment: center;
@@ -671,7 +683,7 @@ export component AppWindow inherits Window {
 
                         if root.queue-items.length > 0 : ListView {
                             for item[idx] in root.queue-items : Rectangle {
-                                height: 40px;
+                                height: item.is-error && item.error-msg != "" ? max(46px, 50px * Theme.ui-scale) : max(38px, 42px * Theme.ui-scale);
                                 background: item.stage-code == 5 ? Theme.row-done
                                           : item.stage-code == 6 ? Theme.row-error
                                           : item.stage-code == 7 ? Theme.row-cancelled
@@ -704,10 +716,10 @@ export component AppWindow inherits Window {
 
                                     Text {
                                         text: item.index-label;
-                                        font-size: 12px;
+                                        font-size: 12px * Theme.ui-scale;
                                         font-weight: 600;
                                         color: Theme.text-tertiary;
-                                        width: 34px;
+                                        width: 34px * Theme.ui-scale;
                                         vertical-alignment: center;
                                     }
 
@@ -718,7 +730,7 @@ export component AppWindow inherits Window {
 
                                         Text {
                                             text: item.title;
-                                            font-size: 12px;
+                                            font-size: 12px * Theme.ui-scale;
                                             font-weight: 500;
                                             color: Theme.text-primary;
                                             overflow: elide;
@@ -726,15 +738,23 @@ export component AppWindow inherits Window {
 
                                         if item.is-error && item.error-msg != "" : Text {
                                             text: item.error-msg;
-                                            font-size: 10px;
+                                            font-size: 10px * Theme.ui-scale;
                                             color: Theme.error-fg;
                                             overflow: elide;
                                         }
                                     }
 
+                                    // Per-item snapshotted format pill badge
+                                    if item.format-label != "" : VerticalLayout {
+                                        alignment: center;
+                                        FormatBadge {
+                                            text: item.format-label;
+                                        }
+                                    }
+
                                     // Inline progress indicator when active
                                     if item.is-active : HorizontalLayout {
-                                        width: 130px;
+                                        width: 130px * Theme.ui-scale;
                                         spacing: 6px;
 
                                         VerticalLayout {
@@ -747,10 +767,10 @@ export component AppWindow inherits Window {
 
                                         Text {
                                             text: Math.round(item.progress * 100) + "%";
-                                            font-size: 11px;
+                                            font-size: 11px * Theme.ui-scale;
                                             font-weight: 600;
                                             color: Theme.info-fg;
-                                            width: 34px;
+                                            width: 36px * Theme.ui-scale;
                                             horizontal-alignment: right;
                                             vertical-alignment: center;
                                         }
@@ -794,7 +814,7 @@ export component AppWindow inherits Window {
                         alignment: space-between;
                         Text {
                             text: root.active-summary-text != "" ? root.active-summary-text : root.status-text;
-                            font-size: 12px;
+                            font-size: 12px * Theme.ui-scale;
                             font-weight: 600;
                             color: Theme.text-primary;
                             horizontal-stretch: 1;
@@ -802,7 +822,7 @@ export component AppWindow inherits Window {
                         }
                         if root.speed-text != "" : Text {
                             text: root.speed-text;
-                            font-size: 12px;
+                            font-size: 12px * Theme.ui-scale;
                             font-weight: 600;
                             color: Theme.accent;
                         }
@@ -813,9 +833,9 @@ export component AppWindow inherits Window {
                         spacing: 10px;
                         Text {
                             text: Strings.label-step-progress;
-                            font-size: 11px;
+                            font-size: 11px * Theme.ui-scale;
                             color: Theme.text-secondary;
-                            width: 82px;
+                            width: 88px * Theme.ui-scale;
                             vertical-alignment: center;
                         }
                         VerticalLayout {
@@ -827,10 +847,10 @@ export component AppWindow inherits Window {
                         }
                         Text {
                             text: root.step-percent-text;
-                            font-size: 11px;
+                            font-size: 11px * Theme.ui-scale;
                             font-weight: 600;
                             color: Theme.text-primary;
-                            width: 48px;
+                            width: 48px * Theme.ui-scale;
                             horizontal-alignment: right;
                             vertical-alignment: center;
                         }
@@ -841,9 +861,9 @@ export component AppWindow inherits Window {
                         spacing: 10px;
                         Text {
                             text: Strings.label-overall-progress;
-                            font-size: 11px;
+                            font-size: 11px * Theme.ui-scale;
                             color: Theme.text-secondary;
-                            width: 82px;
+                            width: 88px * Theme.ui-scale;
                             vertical-alignment: center;
                         }
                         VerticalLayout {
@@ -855,10 +875,10 @@ export component AppWindow inherits Window {
                         }
                         Text {
                             text: root.overall-percent-text;
-                            font-size: 11px;
+                            font-size: 11px * Theme.ui-scale;
                             font-weight: 600;
                             color: Theme.text-primary;
-                            width: 48px;
+                            width: 48px * Theme.ui-scale;
                             horizontal-alignment: right;
                             vertical-alignment: center;
                         }
@@ -866,7 +886,7 @@ export component AppWindow inherits Window {
 
                     if root.active-summary-text != "" : Text {
                         text: root.status-text;
-                        font-size: 11px;
+                        font-size: 11px * Theme.ui-scale;
                         color: Theme.text-secondary;
                         overflow: elide;
                     }
@@ -899,6 +919,8 @@ export component AppWindow inherits Window {
 
             language-selected(ko) => { root.language-selected(ko); }
             theme-selected(dark) => { root.theme-selected(dark); }
+            ui-scale-delta(delta) => { root.ui-scale-delta(delta); }
+            ui-scale-set(scale) => { root.ui-scale-set(scale); }
             change-save-dir => { root.change-save-dir(); }
             open-save-dir => { root.open-save-dir(); }
             auto-update-toggled(val) => { root.auto-update-toggled(val); }

@@ -2,13 +2,13 @@
 
 **English** | [한국어](README_kr.md)
 
-A native Windows desktop YouTube downloader (`youtube_downloader_rs` `v0.1.0`) rewritten in Rust with a **Fluent Design** UI ([Slint](https://slint.dev/)), asynchronous download orchestration ([Tokio](https://tokio.rs/)), and self-contained runtime management — **no Python, Node.js, or external developer environment required**.
+A native Windows desktop YouTube downloader (`youtube_downloader_rs` `v0.1.1`) rewritten in Rust with a **Fluent Design** UI ([Slint](https://slint.dev/)), asynchronous download orchestration ([Tokio](https://tokio.rs/)), and self-contained runtime management — **no Python, Node.js, or external developer environment required**.
 
 ---
 
 ## Key Features
 
-- **Fluent Design UI & Themes**: Built with Slint's Fluent style, offering **Fluent Dark** and **Fluent Light** themes plus synchronized Windows DWM immersive titlebars.
+- **Fluent Design UI, Themes & UI Scaling**: Built with Slint's Fluent style, offering **Fluent Dark** and **Fluent Light** themes, synchronized Windows DWM immersive titlebars, and live **UI & Font Scale** (`80%–150%`) persisted in `config.json`.
 - **Automatic Language Detection & Live Switching**: Detects your Windows UI language on first launch (Korean for Korean Windows locales, English otherwise) and supports instant **한국어 / English** switching in **Settings** with automatic persistence.
 - **Persistent Recent Download Folder**: Remembers the most recently chosen download folder in `config.json` across restarts.
 - **Zero-Dev-Env Standalone Deployment**:
@@ -21,6 +21,7 @@ A native Windows desktop YouTube downloader (`youtube_downloader_rs` `v0.1.0`) r
   - Supports browser cookies (`chrome`, `edge`, `firefox`, `brave`, `opera`, `vivaldi`, `safari`).
 - **Parallel Queue & Playlist Tools**:
   - Configurable `1–32` concurrent download workers with real-time per-item and overall progress, speed readouts, per-row/bulk error retry, clean process-tree cancellation, and `download_log_YYYYMMDD_HHMMSS.txt` reports.
+  - **Per-Item Format & Resolution Snapshot**: Each queued entry captures the selected output format and resolution at the time it is added (displayed as a row badge such as `MP4 · 1080p` or `MP3`), allowing mixed formats and resolutions in the same queue.
   - **Shift+Click** range selection in both the queue and the playlist modal.
   - **Select Missing** playlist matcher compares playlist titles against files already in your save folder (2-pass 1-to-1 fuzzy matching).
 
@@ -30,14 +31,14 @@ A native Windows desktop YouTube downloader (`youtube_downloader_rs` `v0.1.0`) r
 
 ### Option 1: Run the Standalone Windows Executable (Recommended)
 
-1. Download `youtube_downloader_rs.exe` from the [Releases](Release/Release%20v0.1.0.md) page.
+1. Download `youtube_downloader_rs.exe` from the [Releases](Release/Release%20v0.1.1.md) page.
 2. Double-click `youtube_downloader_rs.exe` — **no Python, Node.js, FFmpeg, or other developer tools need to be pre-installed**.
 3. On first run, the app automatically prepares its local runtime components under `%LOCALAPPDATA%\youtube_downloader_rs\`:
    - **FFmpeg (`9.0.2`)** is extracted automatically from the executable to `%LOCALAPPDATA%\youtube_downloader_rs\bin\ffmpeg.exe` (verified with `ffmpeg.stamp`).
    - **`yt-dlp.exe`** is automatically downloaded from GitHub Releases to `%LOCALAPPDATA%\youtube_downloader_rs\tools\yt-dlp\<tag>\yt-dlp.exe` (when **Auto-update on startup** is enabled and internet access is available).
    - **`Deno` JS Runtime**: If `deno.exe` is not already present on your system, open **Settings → Runtime Dependencies** and click **Install / Repair** to download `deno.exe` automatically to `%LOCALAPPDATA%\youtube_downloader_rs\bin\deno.exe`.
 
-> **Note:** Preferences (theme, language, save folder, format, cookies, worker count, and `yt-dlp` version settings) are saved to `%APPDATA%\youtube_downloader_rs\config.json`.
+> **Note:** Preferences (theme, UI scale, language, save folder, format, cookies, worker count, and `yt-dlp` version settings) are saved to `%APPDATA%\youtube_downloader_rs\config.json`.
 
 ### Option 2: Build from Source
 
@@ -78,12 +79,13 @@ cargo test
    - **+ Add**: Adds the URL currently in the URL bar (with its analyzed title if available).
    - **+ Add Multiple**: Opens a modal to paste multiple URLs, one per line.
    - **+ Playlist**: Opens the Playlist modal. Paste a playlist URL and click **Fetch**, then use **Select All**, **Deselect All**, **Select Missing** (auto-checks only videos not already found in your save folder), or **Shift+Click** range selection, and click **Add Selected**.
+   - Each added item captures the active **Output Format** and **Resolution** at enqueue time (shown as a badge on its queue row), so changing options afterward won't alter items already in the queue.
 4. **Manage & Run the Queue**
    - Use **Shift+Click** on queue rows to select a range, then **Remove Selected**, **Remove Done**, **Retry Errors**, or **Clear All**.
    - Click **Download** to start processing the queue, or **Cancel** to immediately stop active downloads and child processes.
    - Completed runs save a summary log (`download_log_YYYYMMDD_HHMMSS.txt`) inside your save folder.
-5. **Settings (Language, Theme & Folder)**
-   - Switch **Language** (`한국어` / `English`), **Appearance** (`Fluent Dark` / `Fluent Light`), or **Default / Recent Download Folder** at any time; changes apply immediately and persist automatically.
+5. **Settings (Language, Theme, UI Scale & Folder)**
+   - Switch **Language** (`한국어` / `English`), **Appearance** (`Fluent Dark` / `Fluent Light`), **UI & Font Scale** (`80%–150%` via `−` / `+`, `85%`–`140%` presets, or `100%` reset), or **Default / Recent Download Folder** at any time; changes apply immediately and persist automatically.
 
 ---
 

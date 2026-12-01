@@ -27,6 +27,18 @@ fn default_true() -> bool {
     true
 }
 
+fn default_ui_scale() -> f32 {
+    1.0
+}
+
+pub fn clamp_ui_scale(scale: f32) -> f32 {
+    if !scale.is_finite() {
+        1.0
+    } else {
+        scale.clamp(0.80, 1.50)
+    }
+}
+
 fn default_save_dir() -> PathBuf {
     dirs::download_dir()
         .or_else(dirs::home_dir)
@@ -40,7 +52,7 @@ fn default_parallel_workers() -> usize {
     cores.saturating_sub(1).clamp(1, 32)
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct AppConfig {
     pub save_dir: PathBuf,
@@ -49,6 +61,8 @@ pub struct AppConfig {
     pub parallel_workers: usize,
     pub language: Option<Language>,
     pub theme: AppTheme,
+    #[serde(default = "default_ui_scale")]
+    pub ui_scale: f32,
     #[serde(default = "default_true")]
     pub yt_dlp_auto_update: bool,
     pub active_yt_dlp_version: Option<String>,
@@ -64,6 +78,7 @@ impl Default for AppConfig {
             parallel_workers: default_parallel_workers(),
             language: None,
             theme: AppTheme::Dark,
+            ui_scale: default_ui_scale(),
             yt_dlp_auto_update: true,
             active_yt_dlp_version: None,
             pinned_yt_dlp_version: None,
@@ -93,6 +108,7 @@ impl AppConfig {
         };
         let mut cfg: Self = serde_json::from_str(&raw).unwrap_or_default();
         cfg.parallel_workers = cfg.parallel_workers.clamp(1, 32);
+        cfg.ui_scale = clamp_ui_scale(cfg.ui_scale);
         if cfg.save_dir.as_os_str().is_empty() || !cfg.save_dir.is_dir() {
             cfg.save_dir = cfg.resolved_save_dir();
         }
@@ -139,6 +155,20 @@ impl AppConfig {
         self.save_dir = dir;
         self.save()
     }
+
+    /// Updates `ui_scale` (clamped to `0.80..=1.50`) and persists the configuration.
+    pub fn set_ui_scale(&mut self, scale: f32) -> Result<(), String> {
+        let Some(path) = Self::config_file_path() else {
+            return Err("Could not determine config directory".to_string());
+        };
+        self.set_ui_scale_to(scale, &path)
+    }
+
+    /// Updates `ui_scale` (clamped to `0.80..=1.50`) and persists to a specific file path.
+    pub fn set_ui_scale_to(&mut self, scale: f32, path: &Path) -> Result<(), String> {
+        self.ui_scale = clamp_ui_scale(scale);
+        self.save_to(path)
+    }
 }
 
 #[cfg(test)]
@@ -164,6 +194,7 @@ mod tests {
         assert!((1..=32).contains(&cfg.parallel_workers));
         assert_eq!(cfg.language, None);
         assert_eq!(cfg.theme, AppTheme::Dark);
+        assert!((cfg.ui_scale - 1.0).abs() < f32::EPSILON);
         assert!(cfg.yt_dlp_auto_update);
         assert_eq!(cfg.active_yt_dlp_version, None);
         assert_eq!(cfg.pinned_yt_dlp_version, None);
@@ -212,6 +243,7 @@ mod tests {
             parallel_workers: 6,
             language: Some(Language::En),
             theme: AppTheme::Light,
+            ui_scale: 1.25,
             yt_dlp_auto_update: false,
             active_yt_dlp_version: Some("2026.08.19".to_string()),
             pinned_yt_dlp_version: Some("2026.08.19".to_string()),
@@ -258,5 +290,42 @@ mod tests {
 
         cfg.language = None;
         assert_eq!(cfg.effective_language(), crate::i18n::detect_system_language());
+    }
+
+    #[test]
+    fn ui_scale_clamping_and_persistence() {
+        let dir = temp_test_dir("ui_scale");
+        let cfg_path = dir.join("config.json");
+
+        // Out-of-range values in JSON are clamped on load_from
+        std::fs::write(&cfg_path, r#"{"ui_scale": 0.25}"#).expect("write low scale");
+        let low = AppConfig::load_from(&cfg_path);
+        assert!((low.ui_scale - 0.80).abs() < f32::EPSILON);
+
+        std::fs::write(&cfg_path, r#"{"ui_scale": 2.75}"#).expect("write high scale");
+        let high = AppConfig::load_from(&cfg_path);
+        assert!((high.ui_scale - 1.50).abs() < f32::EPSILON);
+
+        // Missing ui_scale in JSON defaults to 1.0
+        std::fs::write(&cfg_path, r#"{"parallel_workers": 4}"#).expect("write missing scale");
+        let missing = AppConfig::load_from(&cfg_path);
+        assert!((missing.ui_scale - 1.0).abs() < f32::EPSILON);
+
+        // set_ui_scale_to clamps and persists
+        let mut cfg = AppConfig::default();
+        cfg.set_ui_scale_to(1.35, &cfg_path).expect("save 1.35");
+        assert!((cfg.ui_scale - 1.35).abs() < f32::EPSILON);
+        let reloaded = AppConfig::load_from(&cfg_path);
+        assert!((reloaded.ui_scale - 1.35).abs() < f32::EPSILON);
+
+        cfg.set_ui_scale_to(f32::NAN, &cfg_path).expect("save NaN fallback");
+        assert!((cfg.ui_scale - 1.0).abs() < f32::EPSILON);
+
+        cfg.set_ui_scale_to(9.0, &cfg_path).expect("save clamped max");
+        assert!((cfg.ui_scale - 1.50).abs() < f32::EPSILON);
+        let reloaded_max = AppConfig::load_from(&cfg_path);
+        assert!((reloaded_max.ui_scale - 1.50).abs() < f32::EPSILON);
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

@@ -144,6 +144,9 @@ pub struct QueueItem {
     pub id: u64,
     pub url: String,
     pub title: String,
+    pub output_format: OutputFormat,
+    pub max_height: Option<u32>,
+    pub resolution_label: String,
     pub checked: bool,
     pub stage: DownloadStage,
     pub stage_progress: f32,
@@ -163,6 +166,9 @@ impl QueueItem {
             id,
             url: url.into(),
             title: title.into(),
+            output_format: OutputFormat::Mp4,
+            max_height: None,
+            resolution_label: String::new(),
             checked: false,
             stage: DownloadStage::Waiting,
             stage_progress: 0.0,
@@ -175,6 +181,21 @@ impl QueueItem {
             conflict_detected: false,
             output_path: None,
         }
+    }
+
+    pub fn with_options(
+        id: u64,
+        url: impl Into<String>,
+        title: impl Into<String>,
+        output_format: OutputFormat,
+        max_height: Option<u32>,
+        resolution_label: impl Into<String>,
+    ) -> Self {
+        let mut item = Self::new(id, url, title);
+        item.output_format = output_format;
+        item.max_height = max_height;
+        item.resolution_label = resolution_label.into();
+        item
     }
 
     pub fn reset_for_retry(&mut self) {

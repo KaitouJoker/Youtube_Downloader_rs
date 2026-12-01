@@ -15,8 +15,8 @@ export component AddMultipleDialog inherits Rectangle {
     }
 
     FluentCard {
-        width: 580px;
-        height: 400px;
+        width: min(580px * Theme.ui-scale, parent.width - 32px);
+        height: min(400px * Theme.ui-scale, parent.height - 32px);
         background: Theme.bg-modal;
         border-color: Theme.border-strong;
         drop-shadow-blur: 28px;
@@ -34,7 +34,7 @@ export component AddMultipleDialog inherits Rectangle {
                 alignment: space-between;
                 Text {
                     text: Strings.multi-modal-title;
-                    font-size: 16px;
+                    font-size: 16px * Theme.ui-scale;
                     font-weight: 700;
                     color: Theme.text-primary;
                     vertical-alignment: center;
@@ -47,8 +47,9 @@ export component AddMultipleDialog inherits Rectangle {
 
             Text {
                 text: Strings.multi-modal-hint;
-                font-size: 12px;
+                font-size: 12px * Theme.ui-scale;
                 color: Theme.text-secondary;
+                wrap: word-wrap;
             }
 
             TextEdit {
@@ -100,8 +101,8 @@ export component PlaylistDialog inherits Rectangle {
     }
 
     FluentCard {
-        width: min(760px, parent.width - 48px);
-        height: min(600px, parent.height - 48px);
+        width: min(760px * Theme.ui-scale, parent.width - 48px);
+        height: min(600px * Theme.ui-scale, parent.height - 48px);
         background: Theme.bg-modal;
         border-color: Theme.border-strong;
         drop-shadow-blur: 28px;
@@ -118,7 +119,7 @@ export component PlaylistDialog inherits Rectangle {
                 alignment: space-between;
                 Text {
                     text: Strings.playlist-modal-title;
-                    font-size: 16px;
+                    font-size: 16px * Theme.ui-scale;
                     font-weight: 700;
                     color: Theme.text-primary;
                     vertical-alignment: center;
@@ -178,7 +179,7 @@ export component PlaylistDialog inherits Rectangle {
 
                 Text {
                     text: root.status-message;
-                    font-size: 12px;
+                    font-size: 12px * Theme.ui-scale;
                     color: Theme.text-secondary;
                     vertical-alignment: center;
                 }
@@ -195,7 +196,7 @@ export component PlaylistDialog inherits Rectangle {
 
                 ListView {
                     for item[idx] in root.entries : Rectangle {
-                        height: 36px;
+                        height: 36px * Theme.ui-scale;
                         background: row-touch.has-hover ? Theme.bg-card-hover : transparent;
                         border-width: 0px;
 
@@ -226,15 +227,15 @@ export component PlaylistDialog inherits Rectangle {
 
                             Text {
                                 text: item.index-label;
-                                font-size: 12px;
+                                font-size: 12px * Theme.ui-scale;
                                 color: Theme.text-tertiary;
-                                width: 38px;
+                                width: 38px * Theme.ui-scale;
                                 vertical-alignment: center;
                             }
 
                             Text {
                                 text: item.title;
-                                font-size: 12px;
+                                font-size: 12px * Theme.ui-scale;
                                 color: Theme.text-primary;
                                 overflow: elide;
                                 horizontal-stretch: 1;
@@ -243,7 +244,7 @@ export component PlaylistDialog inherits Rectangle {
 
                             Text {
                                 text: item.duration-label;
-                                font-size: 12px;
+                                font-size: 12px * Theme.ui-scale;
                                 color: Theme.text-secondary;
                                 vertical-alignment: center;
                             }
