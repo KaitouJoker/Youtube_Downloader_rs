@@ -1,0 +1,31 @@
+export struct QueueRowData {
+    id: int,
+    index-label: string,
+    title: string,
+    url: string,
+    checked: bool,
+    stage-code: int, // 0=Waiting, 1=Video, 2=Audio, 3=Merging, 4=Mp3, 5=Done, 6=Error, 7=Cancelled
+    stage-label: string,
+    progress: float,
+    speed: string,
+    error-msg: string,
+    is-active: bool,
+    is-error: bool,
+}
+
+export struct PlaylistRowData {
+    index-label: string,
+    title: string,
+    duration-label: string,
+    url: string,
+    checked: bool,
+}
+
+export struct YtDlpVersionRowData {
+    tag: string,
+    published-at: string,
+    is-installed: bool,
+    is-active: bool,
+    is-pinned: bool,
+    can-download: bool,
+}

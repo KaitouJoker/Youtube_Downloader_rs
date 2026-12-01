@@ -1,0 +1,278 @@
+import { Button, LineEdit, TextEdit, ListView } from "std-widgets.slint";
+import { Theme, Strings, FluentCard, FluentCheckBox } from "theme.slint";
+import { PlaylistRowData } from "types.slint";
+
+export component AddMultipleDialog inherits Rectangle {
+    in-out property <string> text-value;
+    callback submit(string);
+    callback close();
+
+    background: Theme.bg-overlay;
+
+    // Eat background clicks
+    TouchArea {
+        clicked => { root.close(); }
+    }
+
+    FluentCard {
+        width: 580px;
+        height: 400px;
+        background: Theme.bg-modal;
+        border-color: Theme.border-strong;
+        drop-shadow-blur: 28px;
+        drop-shadow-color: #00000060;
+        drop-shadow-offset-y: 8px;
+
+        // Prevent clicks inside modal from closing
+        TouchArea {}
+
+        VerticalLayout {
+            padding: 20px;
+            spacing: 12px;
+
+            HorizontalLayout {
+                alignment: space-between;
+                Text {
+                    text: Strings.multi-modal-title;
+                    font-size: 16px;
+                    font-weight: 700;
+                    color: Theme.text-primary;
+                    vertical-alignment: center;
+                }
+                Button {
+                    text: "✕";
+                    clicked => { root.close(); }
+                }
+            }
+
+            Text {
+                text: Strings.multi-modal-hint;
+                font-size: 12px;
+                color: Theme.text-secondary;
+            }
+
+            TextEdit {
+                text <=> root.text-value;
+                vertical-stretch: 1;
+                horizontal-stretch: 1;
+            }
+
+            HorizontalLayout {
+                alignment: end;
+                spacing: 8px;
+
+                Button {
+                    text: Strings.btn-modal-cancel;
+                    clicked => { root.close(); }
+                }
+                Button {
+                    text: Strings.btn-add-urls;
+                    primary: true;
+                    clicked => { root.submit(root.text-value); }
+                }
+            }
+        }
+    }
+}
+
+export component PlaylistDialog inherits Rectangle {
+    in-out property <string> playlist-url;
+    in property <bool> is-fetching;
+    in property <string> status-message;
+    in property <[PlaylistRowData]> entries;
+
+    callback fetch-clicked(string);
+    callback select-all();
+    callback deselect-all();
+    callback select-missing();
+    callback toggle-entry(int, bool); // index, shift_held
+    callback add-selected();
+    callback close();
+
+    background: Theme.bg-overlay;
+
+    TouchArea {
+        clicked => {
+            if (!root.is-fetching) {
+                root.close();
+            }
+        }
+    }
+
+    FluentCard {
+        width: min(760px, parent.width - 48px);
+        height: min(600px, parent.height - 48px);
+        background: Theme.bg-modal;
+        border-color: Theme.border-strong;
+        drop-shadow-blur: 28px;
+        drop-shadow-color: #00000060;
+        drop-shadow-offset-y: 8px;
+
+        TouchArea {}
+
+        VerticalLayout {
+            padding: 20px;
+            spacing: 12px;
+
+            HorizontalLayout {
+                alignment: space-between;
+                Text {
+                    text: Strings.playlist-modal-title;
+                    font-size: 16px;
+                    font-weight: 700;
+                    color: Theme.text-primary;
+                    vertical-alignment: center;
+                }
+                Button {
+                    text: "✕";
+                    enabled: !root.is-fetching;
+                    clicked => { root.close(); }
+                }
+            }
+
+            // Playlist URL input + Fetch
+            HorizontalLayout {
+                spacing: 8px;
+                LineEdit {
+                    text <=> root.playlist-url;
+                    placeholder-text: Strings.playlist-url-placeholder;
+                    enabled: !root.is-fetching;
+                    horizontal-stretch: 1;
+                    accepted => {
+                        if (!root.is-fetching) {
+                            root.fetch-clicked(root.playlist-url);
+                        }
+                    }
+                }
+                Button {
+                    text: root.is-fetching ? Strings.btn-fetching : Strings.btn-fetch;
+                    primary: true;
+                    enabled: !root.is-fetching;
+                    clicked => { root.fetch-clicked(root.playlist-url); }
+                }
+            }
+
+            // Toolbar + Status
+            HorizontalLayout {
+                spacing: 8px;
+                alignment: space-between;
+
+                HorizontalLayout {
+                    spacing: 6px;
+                    Button {
+                        text: Strings.btn-select-all;
+                        enabled: root.entries.length > 0 && !root.is-fetching;
+                        clicked => { root.select-all(); }
+                    }
+                    Button {
+                        text: Strings.btn-deselect-all;
+                        enabled: root.entries.length > 0 && !root.is-fetching;
+                        clicked => { root.deselect-all(); }
+                    }
+                    Button {
+                        text: Strings.btn-select-missing;
+                        enabled: root.entries.length > 0 && !root.is-fetching;
+                        clicked => { root.select-missing(); }
+                    }
+                }
+
+                Text {
+                    text: root.status-message;
+                    font-size: 12px;
+                    color: Theme.text-secondary;
+                    vertical-alignment: center;
+                }
+            }
+
+            // Scrollable entry list
+            Rectangle {
+                vertical-stretch: 1;
+                background: Theme.bg-card-secondary;
+                border-radius: 6px;
+                border-width: 1px;
+                border-color: Theme.border-subtle;
+                clip: true;
+
+                ListView {
+                    for item[idx] in root.entries : Rectangle {
+                        height: 36px;
+                        background: row-touch.has-hover ? Theme.bg-card-hover : transparent;
+                        border-width: 0px;
+
+                        // Row Shift+Click area behind checkbox
+                        row-touch := TouchArea {
+                            pointer-event(event) => {
+                                if (event.kind == PointerEventKind.down && event.button == PointerEventButton.left) {
+                                    root.toggle-entry(idx, event.modifiers.shift);
+                                }
+                            }
+                        }
+
+                        HorizontalLayout {
+                            padding-left: 10px;
+                            padding-right: 12px;
+                            spacing: 10px;
+                            alignment: stretch;
+
+                            VerticalLayout {
+                                alignment: center;
+                                FluentCheckBox {
+                                    checked: item.checked;
+                                    toggled(shift) => {
+                                        root.toggle-entry(idx, shift);
+                                    }
+                                }
+                            }
+
+                            Text {
+                                text: item.index-label;
+                                font-size: 12px;
+                                color: Theme.text-tertiary;
+                                width: 38px;
+                                vertical-alignment: center;
+                            }
+
+                            Text {
+                                text: item.title;
+                                font-size: 12px;
+                                color: Theme.text-primary;
+                                overflow: elide;
+                                horizontal-stretch: 1;
+                                vertical-alignment: center;
+                            }
+
+                            Text {
+                                text: item.duration-label;
+                                font-size: 12px;
+                                color: Theme.text-secondary;
+                                vertical-alignment: center;
+                            }
+                        }
+
+                        Rectangle {
+                            y: parent.height - 1px;
+                            height: 1px;
+                            background: Theme.border-subtle;
+                        }
+                    }
+                }
+            }
+
+            HorizontalLayout {
+                alignment: end;
+                spacing: 8px;
+
+                Button {
+                    text: Strings.btn-modal-cancel;
+                    clicked => { root.close(); }
+                }
+                Button {
+                    text: Strings.btn-add-selected;
+                    primary: true;
+                    enabled: root.entries.length > 0 && !root.is-fetching;
+                    clicked => { root.add-selected(); }
+                }
+            }
+        }
+    }
+}

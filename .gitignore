@@ -1,0 +1,19 @@
+# Rust build artifacts
+/target/
+**/*.rs.bk
+*.pdb
+
+# Local logs / temporary files
+download_log_*.txt
+*.tmp
+*.log
+
+# OS / IDE files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+
+# Keep assets/ (app.ico, app.png, ffmpeg.exe.zst)
+!assets/
+!assets/**

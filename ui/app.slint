@@ -1,0 +1,942 @@
+import {
+    Button,
+    ComboBox,
+    LineEdit,
+    ListView,
+    Palette,
+    ProgressIndicator,
+} from "std-widgets.slint";
+import {
+    FluentCard,
+    FluentCheckBox,
+    SegmentedTabButton,
+    StageBadge,
+    Strings,
+    Theme,
+} from "theme.slint";
+import {
+    PlaylistRowData,
+    QueueRowData,
+    YtDlpVersionRowData,
+} from "types.slint";
+import { AddMultipleDialog, PlaylistDialog } from "dialogs.slint";
+import { SettingsPage } from "settings.slint";
+
+export { Theme, Strings, Palette }
+export { QueueRowData, PlaylistRowData, YtDlpVersionRowData }
+
+export component AppWindow inherits Window {
+    title: Strings.window-title;
+    in-out property <image> window-icon;
+    icon: window-icon;
+    preferred-width: 1000px;
+    preferred-height: 860px;
+    min-width: 900px;
+    min-height: 760px;
+    background: Theme.bg-window;
+
+    // Navigation & Modals
+    in-out property <int> active-tab: 0; // 0 = Downloader, 1 = Settings
+    in-out property <bool> show-multi-modal: false;
+    in-out property <bool> show-playlist-modal: false;
+
+    // Header update badge
+    in property <string> ytdlp-update-badge: "";
+    in property <bool> ytdlp-update-badge-is-busy: false;
+
+    // URL Bar
+    in-out property <string> url-text: "";
+    in property <bool> is-analyzing: false;
+    in property <bool> is-downloading: false;
+
+    // Video Info Card
+    in property <image> thumbnail;
+    in property <bool> has-thumbnail: false;
+    in property <string> video-title: "";
+    in property <string> video-meta: "";
+    in property <string> max-res-summary: "";
+
+    // Options Card
+    in property <[string]> resolution-model: [Strings.best-quality];
+    in-out property <int> resolution-index: 0;
+    in property <[string]> format-model: ["mp4", "mkv", "webm", "mp3"];
+    in-out property <int> format-index: 0;
+    in property <string> save-dir: "";
+    in property <[string]> cookie-model: [
+        Strings.no-cookies,
+        "chrome",
+        "edge",
+        "firefox",
+        "brave",
+        "opera",
+        "vivaldi",
+        "safari",
+    ];
+    in-out property <int> cookie-index: 0;
+    in-out property <int> parallel-workers: 3;
+    in property <string> cpu-cores-text: "(CPU: 4)";
+
+    // Queue Card
+    in property <[QueueRowData]> queue-items: [];
+    in property <string> queue-count-badge: "0";
+
+    // Progress Card
+    in property <string> active-summary-text: "";
+    in property <float> step-progress: 0.0;
+    in property <string> step-percent-text: "0%";
+    in property <float> overall-progress: 0.0;
+    in property <string> overall-percent-text: "0.0%";
+    in property <string> speed-text: "";
+    in property <string> status-text: Strings.status-ready;
+
+    // Modals State
+    in-out property <string> multi-modal-text: "";
+    in-out property <string> playlist-url-text: "";
+    in property <bool> playlist-fetching: false;
+    in property <string> playlist-status-text: "";
+    in property <[PlaylistRowData]> playlist-entries: [];
+
+    // Settings State
+    in property <bool> is-korean: false;
+    in property <bool> is-dark-mode: true;
+    in property <string> ytdlp-active-version: "-";
+    in property <string> ytdlp-latest-version: "-";
+    in property <string> ytdlp-status-text: "";
+    in property <bool> ytdlp-update-available: false;
+    in property <bool> ytdlp-busy: false;
+    in-out property <bool> ytdlp-auto-update: true;
+    in property <[YtDlpVersionRowData]> ytdlp-versions: [];
+
+    in property <string> ffmpeg-status: "";
+    in property <string> ffmpeg-path: "";
+    in property <bool> ffmpeg-ready: false;
+    in property <string> deno-status: "";
+    in property <string> deno-path: "";
+    in property <bool> deno-ready: false;
+    in property <bool> deno-busy: false;
+
+    // Callbacks: Downloader
+    callback analyze-clicked(string);
+    callback download-clicked();
+    callback cancel-clicked();
+    callback resolution-changed(int);
+    callback format-changed(int);
+    callback cookie-changed(int);
+    callback change-save-dir();
+    callback open-save-dir();
+    callback workers-delta(int);
+
+    // Callbacks: Queue
+    callback add-single-clicked();
+    callback add-multiple-submitted(string);
+    callback remove-selected-clicked();
+    callback clear-done-clicked();
+    callback retry-errors-clicked();
+    callback clear-all-clicked();
+    callback queue-toggle-check(int, bool); // index, shift_held
+    callback queue-retry-row(int);          // index
+
+    // Callbacks: Playlist Modal
+    callback playlist-fetch-clicked(string);
+    callback playlist-select-all();
+    callback playlist-deselect-all();
+    callback playlist-select-missing();
+    callback playlist-toggle-entry(int, bool);
+    callback playlist-add-selected();
+
+    // Callbacks: Settings
+    callback language-selected(bool); // true = Ko, false = En
+    callback theme-selected(bool);    // true = Dark, false = Light
+    callback auto-update-toggled(bool);
+    callback check-ytdlp-updates();
+    callback update-ytdlp-latest();
+    callback activate-ytdlp-version(string);
+    callback install-repair-deno();
+
+    public function apply-theme-mode(dark: bool) {
+        Theme.dark-mode = dark;
+        Palette.color-scheme = dark ? ColorScheme.dark : ColorScheme.light;
+    }
+
+    VerticalLayout {
+        // Top Fluent Header Bar
+        Rectangle {
+            height: 60px;
+            background: Theme.bg-header;
+
+            HorizontalLayout {
+                padding-left: 18px;
+                padding-right: 18px;
+                spacing: 12px;
+
+                // App Icon
+                VerticalLayout {
+                    alignment: center;
+                    Image {
+                        source: @image-url("../assets/app.png");
+                        width: 34px;
+                        height: 34px;
+                    }
+                }
+
+                // Title & Subtitle
+                VerticalLayout {
+                    alignment: center;
+                    spacing: 1px;
+                    horizontal-stretch: 1;
+
+                    Text {
+                        text: Strings.app-title;
+                        font-size: 16px;
+                        font-weight: 700;
+                        color: Theme.text-primary;
+                    }
+                    Text {
+                        text: Strings.app-subtitle;
+                        font-size: 11px;
+                        color: Theme.text-secondary;
+                    }
+                }
+
+                // Live yt-dlp update badge
+                if root.ytdlp-update-badge != "" : VerticalLayout {
+                    alignment: center;
+                    Rectangle {
+                        height: 26px;
+                        border-radius: 13px;
+                        background: root.ytdlp-update-badge-is-busy ? Theme.info-bg : Theme.warning-bg;
+                        border-width: 1px;
+                        border-color: Theme.border-subtle;
+
+                        HorizontalLayout {
+                            padding-left: 10px;
+                            padding-right: 10px;
+                            Text {
+                                text: root.ytdlp-update-badge;
+                                font-size: 11px;
+                                font-weight: 600;
+                                color: root.ytdlp-update-badge-is-busy ? Theme.info-fg : Theme.warning-fg;
+                                vertical-alignment: center;
+                            }
+                        }
+
+                        TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => { root.active-tab = 1; }
+                        }
+                    }
+                }
+
+                // Segmented Navigation Switcher
+                VerticalLayout {
+                    alignment: center;
+                    Rectangle {
+                        height: 36px;
+                        background: Theme.bg-card-secondary;
+                        border-radius: 8px;
+                        border-width: 1px;
+                        border-color: Theme.border-card;
+
+                        HorizontalLayout {
+                            padding: 3px;
+                            spacing: 3px;
+
+                            SegmentedTabButton {
+                                text: Strings.nav-downloader;
+                                active: root.active-tab == 0;
+                                clicked => { root.active-tab = 0; }
+                            }
+                            SegmentedTabButton {
+                                text: Strings.nav-settings;
+                                active: root.active-tab == 1;
+                                clicked => { root.active-tab = 1; }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Bottom hairline divider
+            Rectangle {
+                y: parent.height - 1px;
+                height: 1px;
+                background: Theme.border-card;
+            }
+        }
+
+        // Page 0: Downloader
+        if root.active-tab == 0 : VerticalLayout {
+            padding: 14px;
+            spacing: 10px;
+            vertical-stretch: 1;
+
+            // 1. URL Bar Card
+            FluentCard {
+                HorizontalLayout {
+                    padding: 10px;
+                    spacing: 8px;
+
+                    LineEdit {
+                        text <=> root.url-text;
+                        placeholder-text: Strings.url-placeholder;
+                        horizontal-stretch: 1;
+                        enabled: !root.is-analyzing && !root.is-downloading;
+                        accepted => {
+                            if (!root.is-analyzing && !root.is-downloading) {
+                                root.analyze-clicked(root.url-text);
+                            }
+                        }
+                    }
+
+                    Button {
+                        text: root.is-analyzing ? Strings.btn-analyzing : Strings.btn-analyze;
+                        primary: true;
+                        enabled: !root.is-analyzing && !root.is-downloading;
+                        clicked => { root.analyze-clicked(root.url-text); }
+                    }
+
+                    Button {
+                        text: Strings.btn-download;
+                        primary: !root.is-downloading && root.queue-items.length > 0;
+                        enabled: !root.is-downloading && root.queue-items.length > 0;
+                        clicked => { root.download-clicked(); }
+                    }
+
+                    if root.is-downloading : Button {
+                        text: Strings.btn-cancel;
+                        clicked => { root.cancel-clicked(); }
+                    }
+                }
+            }
+
+            // 2. Two-column Info & Options Cards
+            HorizontalLayout {
+                spacing: 10px;
+
+                // Left Card: Video Info
+                FluentCard {
+                    horizontal-stretch: 46;
+                    VerticalLayout {
+                        padding: 12px;
+                        spacing: 10px;
+
+                        Text {
+                            text: Strings.info-card-title;
+                            font-size: 12px;
+                            font-weight: 700;
+                            color: Theme.text-secondary;
+                        }
+
+                        HorizontalLayout {
+                            spacing: 12px;
+                            vertical-stretch: 1;
+
+                            // 192x108 Rounded Thumbnail
+                            VerticalLayout {
+                                alignment: start;
+                                Rectangle {
+                                    width: 192px;
+                                    height: 108px;
+                                    border-radius: 6px;
+                                    background: Theme.bg-card-secondary;
+                                    border-width: 1px;
+                                    border-color: Theme.border-subtle;
+                                    clip: true;
+
+                                    if root.has-thumbnail : Image {
+                                        source: root.thumbnail;
+                                        width: 100%;
+                                        height: 100%;
+                                        image-fit: cover;
+                                    }
+
+                                    if !root.has-thumbnail : Text {
+                                        text: "▶";
+                                        font-size: 26px;
+                                        color: Theme.text-tertiary;
+                                        horizontal-alignment: center;
+                                        vertical-alignment: center;
+                                    }
+                                }
+                            }
+
+                            // Title + Metadata + Max Res
+                            VerticalLayout {
+                                horizontal-stretch: 1;
+                                spacing: 6px;
+                                alignment: start;
+
+                                Text {
+                                    text: root.video-title != "" ? root.video-title : Strings.no-video-analyzed;
+                                    font-size: 13px;
+                                    font-weight: 600;
+                                    color: root.video-title != "" ? Theme.text-primary : Theme.text-tertiary;
+                                    wrap: word-wrap;
+                                }
+
+                                if root.video-meta != "" : Text {
+                                    text: root.video-meta;
+                                    font-size: 11px;
+                                    color: Theme.text-secondary;
+                                    wrap: word-wrap;
+                                }
+
+                                if root.max-res-summary != "" : Text {
+                                    text: root.max-res-summary;
+                                    font-size: 11px;
+                                    font-weight: 600;
+                                    color: Theme.accent;
+                                    wrap: word-wrap;
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Right Card: Options
+                FluentCard {
+                    horizontal-stretch: 54;
+                    VerticalLayout {
+                        padding: 12px;
+                        spacing: 7px;
+
+                        Text {
+                            text: Strings.options-card-title;
+                            font-size: 12px;
+                            font-weight: 700;
+                            color: Theme.text-secondary;
+                        }
+
+                        // Resolution & Format row
+                        HorizontalLayout {
+                            spacing: 10px;
+                            VerticalLayout {
+                                horizontal-stretch: 2;
+                                spacing: 3px;
+                                Text {
+                                    text: Strings.label-resolution;
+                                    font-size: 11px;
+                                    color: Theme.text-secondary;
+                                }
+                                ComboBox {
+                                    model: root.resolution-model;
+                                    current-index <=> root.resolution-index;
+                                    enabled: !root.is-downloading;
+                                    selected => {
+                                        root.resolution-changed(root.resolution-index);
+                                    }
+                                }
+                            }
+                            VerticalLayout {
+                                horizontal-stretch: 1;
+                                spacing: 3px;
+                                Text {
+                                    text: Strings.label-format;
+                                    font-size: 11px;
+                                    color: Theme.text-secondary;
+                                }
+                                ComboBox {
+                                    model: root.format-model;
+                                    current-index <=> root.format-index;
+                                    enabled: !root.is-downloading;
+                                    selected => {
+                                        root.format-changed(root.format-index);
+                                    }
+                                }
+                            }
+                        }
+
+                        // Save Folder row
+                        VerticalLayout {
+                            spacing: 3px;
+                            Text {
+                                text: Strings.label-save-folder;
+                                font-size: 11px;
+                                color: Theme.text-secondary;
+                            }
+                            HorizontalLayout {
+                                spacing: 6px;
+                                Rectangle {
+                                    horizontal-stretch: 1;
+                                    height: 32px;
+                                    background: Theme.bg-card-secondary;
+                                    border-radius: 4px;
+                                    border-width: 1px;
+                                    border-color: Theme.border-subtle;
+
+                                    HorizontalLayout {
+                                        padding-left: 8px;
+                                        padding-right: 8px;
+                                        Text {
+                                            text: root.save-dir;
+                                            font-size: 11px;
+                                            color: Theme.text-primary;
+                                            overflow: elide;
+                                            vertical-alignment: center;
+                                        }
+                                    }
+                                }
+                                Button {
+                                    text: Strings.btn-change;
+                                    enabled: !root.is-downloading;
+                                    clicked => { root.change-save-dir(); }
+                                }
+                                Button {
+                                    text: Strings.btn-open-folder;
+                                    clicked => { root.open-save-dir(); }
+                                }
+                            }
+                        }
+
+                        // Cookies & Parallel Workers row
+                        HorizontalLayout {
+                            spacing: 10px;
+                            VerticalLayout {
+                                horizontal-stretch: 1;
+                                spacing: 3px;
+                                Text {
+                                    text: Strings.label-cookies;
+                                    font-size: 11px;
+                                    color: Theme.text-secondary;
+                                }
+                                ComboBox {
+                                    model: root.cookie-model;
+                                    current-index <=> root.cookie-index;
+                                    enabled: !root.is-downloading;
+                                    selected => {
+                                        root.cookie-changed(root.cookie-index);
+                                    }
+                                }
+                            }
+                            VerticalLayout {
+                                horizontal-stretch: 1;
+                                spacing: 3px;
+                                Text {
+                                    text: Strings.label-workers;
+                                    font-size: 11px;
+                                    color: Theme.text-secondary;
+                                }
+                                HorizontalLayout {
+                                    spacing: 6px;
+                                    Button {
+                                        text: "−";
+                                        enabled: !root.is-downloading && root.parallel-workers > 1;
+                                        clicked => { root.workers-delta(-1); }
+                                    }
+                                    Rectangle {
+                                        width: 34px;
+                                        height: 32px;
+                                        background: Theme.bg-card-secondary;
+                                        border-radius: 4px;
+                                        border-width: 1px;
+                                        border-color: Theme.border-subtle;
+                                        Text {
+                                            text: root.parallel-workers;
+                                            font-size: 13px;
+                                            font-weight: 700;
+                                            color: Theme.text-primary;
+                                            horizontal-alignment: center;
+                                            vertical-alignment: center;
+                                        }
+                                    }
+                                    Button {
+                                        text: "+";
+                                        enabled: !root.is-downloading && root.parallel-workers < 32;
+                                        clicked => { root.workers-delta(1); }
+                                    }
+                                    Text {
+                                        text: root.cpu-cores-text;
+                                        font-size: 11px;
+                                        color: Theme.text-tertiary;
+                                        vertical-alignment: center;
+                                        horizontal-stretch: 1;
+                                        overflow: elide;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // 3. Queue Fluent Card
+            FluentCard {
+                vertical-stretch: 1;
+
+                VerticalLayout {
+                    padding: 12px;
+                    spacing: 8px;
+
+                    // Queue Header & Two-Row Toolbar (fits cleanly at 900px in both Ko & En)
+                    VerticalLayout {
+                        spacing: 6px;
+
+                        HorizontalLayout {
+                            alignment: space-between;
+                            spacing: 8px;
+
+                            HorizontalLayout {
+                                spacing: 8px;
+                                Text {
+                                    text: Strings.queue-title;
+                                    font-size: 13px;
+                                    font-weight: 700;
+                                    color: Theme.text-primary;
+                                    vertical-alignment: center;
+                                }
+                                Rectangle {
+                                    height: 22px;
+                                    min-width: 34px;
+                                    border-radius: 11px;
+                                    background: Theme.accent-subtle;
+                                    HorizontalLayout {
+                                        padding-left: 8px;
+                                        padding-right: 8px;
+                                        Text {
+                                            text: root.queue-count-badge;
+                                            font-size: 11px;
+                                            font-weight: 700;
+                                            color: Theme.accent;
+                                            vertical-alignment: center;
+                                            horizontal-alignment: center;
+                                        }
+                                    }
+                                }
+                            }
+
+                            HorizontalLayout {
+                                spacing: 6px;
+                                Button {
+                                    text: Strings.btn-add;
+                                    clicked => { root.add-single-clicked(); }
+                                }
+                                Button {
+                                    text: Strings.btn-add-multiple;
+                                    clicked => {
+                                        root.multi-modal-text = "";
+                                        root.show-multi-modal = true;
+                                    }
+                                }
+                                Button {
+                                    text: Strings.btn-playlist;
+                                    clicked => {
+                                        root.show-playlist-modal = true;
+                                    }
+                                }
+                            }
+                        }
+
+                        HorizontalLayout {
+                            alignment: end;
+                            spacing: 6px;
+                            Button {
+                                text: Strings.btn-remove-selected;
+                                enabled: root.queue-items.length > 0;
+                                clicked => { root.remove-selected-clicked(); }
+                            }
+                            Button {
+                                text: Strings.btn-clear-done;
+                                enabled: root.queue-items.length > 0;
+                                clicked => { root.clear-done-clicked(); }
+                            }
+                            Button {
+                                text: Strings.btn-retry-errors;
+                                enabled: root.queue-items.length > 0;
+                                clicked => { root.retry-errors-clicked(); }
+                            }
+                            Button {
+                                text: Strings.btn-clear-all;
+                                enabled: root.queue-items.length > 0;
+                                clicked => { root.clear-all-clicked(); }
+                            }
+                        }
+                    }
+
+                    // Scrollable Queue List
+                    Rectangle {
+                        vertical-stretch: 1;
+                        background: Theme.bg-card-secondary;
+                        border-radius: 6px;
+                        border-width: 1px;
+                        border-color: Theme.border-subtle;
+                        clip: true;
+
+                        if root.queue-items.length == 0 : Text {
+                            text: Strings.queue-empty-hint;
+                            font-size: 12px;
+                            color: Theme.text-tertiary;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                        }
+
+                        if root.queue-items.length > 0 : ListView {
+                            for item[idx] in root.queue-items : Rectangle {
+                                height: 40px;
+                                background: item.stage-code == 5 ? Theme.row-done
+                                          : item.stage-code == 6 ? Theme.row-error
+                                          : item.stage-code == 7 ? Theme.row-cancelled
+                                          : item.is-active ? Theme.row-active
+                                          : row-hover.has-hover ? Theme.bg-card-hover
+                                          : Theme.row-waiting;
+
+                                row-hover := TouchArea {
+                                    pointer-event(event) => {
+                                        if (event.kind == PointerEventKind.down && event.button == PointerEventButton.left) {
+                                            root.queue-toggle-check(idx, event.modifiers.shift);
+                                        }
+                                    }
+                                }
+
+                                HorizontalLayout {
+                                    padding-left: 10px;
+                                    padding-right: 10px;
+                                    spacing: 10px;
+
+                                    VerticalLayout {
+                                        alignment: center;
+                                        FluentCheckBox {
+                                            checked: item.checked;
+                                            toggled(shift) => {
+                                                root.queue-toggle-check(idx, shift);
+                                            }
+                                        }
+                                    }
+
+                                    Text {
+                                        text: item.index-label;
+                                        font-size: 12px;
+                                        font-weight: 600;
+                                        color: Theme.text-tertiary;
+                                        width: 34px;
+                                        vertical-alignment: center;
+                                    }
+
+                                    VerticalLayout {
+                                        alignment: center;
+                                        horizontal-stretch: 1;
+                                        spacing: 1px;
+
+                                        Text {
+                                            text: item.title;
+                                            font-size: 12px;
+                                            font-weight: 500;
+                                            color: Theme.text-primary;
+                                            overflow: elide;
+                                        }
+
+                                        if item.is-error && item.error-msg != "" : Text {
+                                            text: item.error-msg;
+                                            font-size: 10px;
+                                            color: Theme.error-fg;
+                                            overflow: elide;
+                                        }
+                                    }
+
+                                    // Inline progress indicator when active
+                                    if item.is-active : HorizontalLayout {
+                                        width: 130px;
+                                        spacing: 6px;
+
+                                        VerticalLayout {
+                                            alignment: center;
+                                            horizontal-stretch: 1;
+                                            ProgressIndicator {
+                                                progress: item.progress;
+                                            }
+                                        }
+
+                                        Text {
+                                            text: Math.round(item.progress * 100) + "%";
+                                            font-size: 11px;
+                                            font-weight: 600;
+                                            color: Theme.info-fg;
+                                            width: 34px;
+                                            horizontal-alignment: right;
+                                            vertical-alignment: center;
+                                        }
+                                    }
+
+                                    if item.is-error : VerticalLayout {
+                                        alignment: center;
+                                        Button {
+                                            text: Strings.btn-retry;
+                                            clicked => { root.queue-retry-row(idx); }
+                                        }
+                                    }
+
+                                    VerticalLayout {
+                                        alignment: center;
+                                        StageBadge {
+                                            text: item.stage-label;
+                                            stage-code: item.stage-code;
+                                        }
+                                    }
+                                }
+
+                                Rectangle {
+                                    y: parent.height - 1px;
+                                    height: 1px;
+                                    background: Theme.border-subtle;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // 4. Progress Fluent Card
+            FluentCard {
+                VerticalLayout {
+                    padding: 12px;
+                    spacing: 7px;
+
+                    HorizontalLayout {
+                        alignment: space-between;
+                        Text {
+                            text: root.active-summary-text != "" ? root.active-summary-text : root.status-text;
+                            font-size: 12px;
+                            font-weight: 600;
+                            color: Theme.text-primary;
+                            horizontal-stretch: 1;
+                            overflow: elide;
+                        }
+                        if root.speed-text != "" : Text {
+                            text: root.speed-text;
+                            font-size: 12px;
+                            font-weight: 600;
+                            color: Theme.accent;
+                        }
+                    }
+
+                    // Step Progress
+                    HorizontalLayout {
+                        spacing: 10px;
+                        Text {
+                            text: Strings.label-step-progress;
+                            font-size: 11px;
+                            color: Theme.text-secondary;
+                            width: 82px;
+                            vertical-alignment: center;
+                        }
+                        VerticalLayout {
+                            alignment: center;
+                            horizontal-stretch: 1;
+                            ProgressIndicator {
+                                progress: root.step-progress;
+                            }
+                        }
+                        Text {
+                            text: root.step-percent-text;
+                            font-size: 11px;
+                            font-weight: 600;
+                            color: Theme.text-primary;
+                            width: 48px;
+                            horizontal-alignment: right;
+                            vertical-alignment: center;
+                        }
+                    }
+
+                    // Overall Progress
+                    HorizontalLayout {
+                        spacing: 10px;
+                        Text {
+                            text: Strings.label-overall-progress;
+                            font-size: 11px;
+                            color: Theme.text-secondary;
+                            width: 82px;
+                            vertical-alignment: center;
+                        }
+                        VerticalLayout {
+                            alignment: center;
+                            horizontal-stretch: 1;
+                            ProgressIndicator {
+                                progress: root.overall-progress;
+                            }
+                        }
+                        Text {
+                            text: root.overall-percent-text;
+                            font-size: 11px;
+                            font-weight: 600;
+                            color: Theme.text-primary;
+                            width: 48px;
+                            horizontal-alignment: right;
+                            vertical-alignment: center;
+                        }
+                    }
+
+                    if root.active-summary-text != "" : Text {
+                        text: root.status-text;
+                        font-size: 11px;
+                        color: Theme.text-secondary;
+                        overflow: elide;
+                    }
+                }
+            }
+        }
+
+        // Page 1: Settings
+        if root.active-tab == 1 : SettingsPage {
+            vertical-stretch: 1;
+            is-korean: root.is-korean;
+            is-dark-mode: root.is-dark-mode;
+            save-dir: root.save-dir;
+
+            ytdlp-active-version: root.ytdlp-active-version;
+            ytdlp-latest-version: root.ytdlp-latest-version;
+            ytdlp-status-text: root.ytdlp-status-text;
+            ytdlp-update-available: root.ytdlp-update-available;
+            ytdlp-busy: root.ytdlp-busy;
+            ytdlp-auto-update <=> root.ytdlp-auto-update;
+            ytdlp-versions: root.ytdlp-versions;
+
+            ffmpeg-status: root.ffmpeg-status;
+            ffmpeg-path: root.ffmpeg-path;
+            ffmpeg-ready: root.ffmpeg-ready;
+            deno-status: root.deno-status;
+            deno-path: root.deno-path;
+            deno-ready: root.deno-ready;
+            deno-busy: root.deno-busy;
+
+            language-selected(ko) => { root.language-selected(ko); }
+            theme-selected(dark) => { root.theme-selected(dark); }
+            change-save-dir => { root.change-save-dir(); }
+            open-save-dir => { root.open-save-dir(); }
+            auto-update-toggled(val) => { root.auto-update-toggled(val); }
+            check-ytdlp-updates => { root.check-ytdlp-updates(); }
+            update-ytdlp-latest => { root.update-ytdlp-latest(); }
+            activate-ytdlp-version(tag) => { root.activate-ytdlp-version(tag); }
+            install-repair-deno => { root.install-repair-deno(); }
+        }
+    }
+
+    // Modal 1: Add Multiple URLs
+    if root.show-multi-modal : AddMultipleDialog {
+        width: 100%;
+        height: 100%;
+        text-value <=> root.multi-modal-text;
+        submit(text) => {
+            root.show-multi-modal = false;
+            root.add-multiple-submitted(text);
+        }
+        close => {
+            root.show-multi-modal = false;
+        }
+    }
+
+    // Modal 2: Playlist Picker
+    if root.show-playlist-modal : PlaylistDialog {
+        width: 100%;
+        height: 100%;
+        playlist-url <=> root.playlist-url-text;
+        is-fetching: root.playlist-fetching;
+        status-message: root.playlist-status-text;
+        entries: root.playlist-entries;
+        fetch-clicked(url) => { root.playlist-fetch-clicked(url); }
+        select-all => { root.playlist-select-all(); }
+        deselect-all => { root.playlist-deselect-all(); }
+        select-missing => { root.playlist-select-missing(); }
+        toggle-entry(idx, shift) => { root.playlist-toggle-entry(idx, shift); }
+        add-selected => { root.playlist-add-selected(); }
+        close => { root.show-playlist-modal = false; }
+    }
+}

@@ -1,0 +1,549 @@
+import { Button, Switch, ScrollView } from "std-widgets.slint";
+import { Theme, Strings, FluentCard, SegmentedTabButton } from "theme.slint";
+import { YtDlpVersionRowData } from "types.slint";
+
+export component SettingsPage inherits ScrollView {
+    in property <bool> is-korean;
+    in property <bool> is-dark-mode;
+    in property <string> save-dir;
+
+    in property <string> ytdlp-active-version;
+    in property <string> ytdlp-latest-version;
+    in property <string> ytdlp-status-text;
+    in property <bool> ytdlp-update-available;
+    in property <bool> ytdlp-busy;
+    in-out property <bool> ytdlp-auto-update;
+    in property <[YtDlpVersionRowData]> ytdlp-versions;
+
+    in property <string> ffmpeg-status;
+    in property <string> ffmpeg-path;
+    in property <bool> ffmpeg-ready;
+
+    in property <string> deno-status;
+    in property <string> deno-path;
+    in property <bool> deno-ready;
+    in property <bool> deno-busy;
+
+    callback language-selected(bool); // true = Korean, false = English
+    callback theme-selected(bool);    // true = Dark, false = Light
+    callback change-save-dir();
+    callback open-save-dir();
+    callback auto-update-toggled(bool);
+    callback check-ytdlp-updates();
+    callback update-ytdlp-latest();
+    callback activate-ytdlp-version(string);
+    callback install-repair-deno();
+
+    VerticalLayout {
+        padding: 18px;
+        spacing: 12px;
+        alignment: start;
+
+        // Top row: Language + Appearance side by side
+        HorizontalLayout {
+            spacing: 12px;
+
+            // Language Card
+            FluentCard {
+                horizontal-stretch: 1;
+                VerticalLayout {
+                    padding: 16px;
+                    spacing: 10px;
+                    alignment: space-between;
+
+                    VerticalLayout {
+                        spacing: 4px;
+                        Text {
+                            text: Strings.settings-language-title;
+                            font-size: 14px;
+                            font-weight: 700;
+                            color: Theme.text-primary;
+                        }
+                        Text {
+                            text: Strings.settings-language-desc;
+                            font-size: 12px;
+                            color: Theme.text-secondary;
+                            wrap: word-wrap;
+                        }
+                    }
+
+                    Rectangle {
+                        height: 36px;
+                        background: Theme.bg-card-secondary;
+                        border-radius: 7px;
+                        border-width: 1px;
+                        border-color: Theme.border-subtle;
+
+                        HorizontalLayout {
+                            padding: 3px;
+                            spacing: 4px;
+                            SegmentedTabButton {
+                                text: Strings.settings-language-ko;
+                                active: root.is-korean;
+                                horizontal-stretch: 1;
+                                clicked => { root.language-selected(true); }
+                            }
+                            SegmentedTabButton {
+                                text: Strings.settings-language-en;
+                                active: !root.is-korean;
+                                horizontal-stretch: 1;
+                                clicked => { root.language-selected(false); }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Appearance Card
+            FluentCard {
+                horizontal-stretch: 1;
+                VerticalLayout {
+                    padding: 16px;
+                    spacing: 10px;
+                    alignment: space-between;
+
+                    VerticalLayout {
+                        spacing: 4px;
+                        Text {
+                            text: Strings.settings-theme-title;
+                            font-size: 14px;
+                            font-weight: 700;
+                            color: Theme.text-primary;
+                        }
+                        Text {
+                            text: root.is-dark-mode ? Strings.theme-dark : Strings.theme-light;
+                            font-size: 12px;
+                            color: Theme.text-secondary;
+                            wrap: word-wrap;
+                        }
+                    }
+
+                    Rectangle {
+                        height: 36px;
+                        background: Theme.bg-card-secondary;
+                        border-radius: 7px;
+                        border-width: 1px;
+                        border-color: Theme.border-subtle;
+
+                        HorizontalLayout {
+                            padding: 3px;
+                            spacing: 4px;
+                            SegmentedTabButton {
+                                text: Strings.theme-dark;
+                                active: root.is-dark-mode;
+                                horizontal-stretch: 1;
+                                clicked => { root.theme-selected(true); }
+                            }
+                            SegmentedTabButton {
+                                text: Strings.theme-light;
+                                active: !root.is-dark-mode;
+                                horizontal-stretch: 1;
+                                clicked => { root.theme-selected(false); }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Download Folder Card
+        FluentCard {
+            VerticalLayout {
+                padding: 16px;
+                spacing: 8px;
+
+                Text {
+                    text: Strings.settings-folder-title;
+                    font-size: 14px;
+                    font-weight: 700;
+                    color: Theme.text-primary;
+                }
+                Text {
+                    text: Strings.settings-folder-desc;
+                    font-size: 12px;
+                    color: Theme.text-secondary;
+                }
+
+                HorizontalLayout {
+                    spacing: 8px;
+                    Rectangle {
+                        horizontal-stretch: 1;
+                        height: 32px;
+                        background: Theme.bg-card-secondary;
+                        border-radius: 5px;
+                        border-width: 1px;
+                        border-color: Theme.border-subtle;
+
+                        HorizontalLayout {
+                            padding-left: 10px;
+                            padding-right: 10px;
+                            Text {
+                                text: root.save-dir;
+                                font-size: 12px;
+                                color: Theme.text-primary;
+                                overflow: elide;
+                                vertical-alignment: center;
+                            }
+                        }
+                    }
+                    Button {
+                        text: Strings.btn-change;
+                        clicked => { root.change-save-dir(); }
+                    }
+                    Button {
+                        text: Strings.btn-open-folder;
+                        clicked => { root.open-save-dir(); }
+                    }
+                }
+            }
+        }
+
+        // yt-dlp Version Management Card
+        FluentCard {
+            VerticalLayout {
+                padding: 16px;
+                spacing: 12px;
+
+                HorizontalLayout {
+                    alignment: space-between;
+                    Text {
+                        text: Strings.settings-ytdlp-title;
+                        font-size: 14px;
+                        font-weight: 700;
+                        color: Theme.text-primary;
+                        vertical-alignment: center;
+                    }
+
+                    Rectangle {
+                        height: 24px;
+                        border-radius: 12px;
+                        background: root.ytdlp-update-available ? Theme.warning-bg : Theme.info-bg;
+                        HorizontalLayout {
+                            padding-left: 10px;
+                            padding-right: 10px;
+                            Text {
+                                text: root.ytdlp-status-text;
+                                font-size: 11px;
+                                font-weight: 600;
+                                color: root.ytdlp-update-available ? Theme.warning-fg : Theme.info-fg;
+                                vertical-alignment: center;
+                            }
+                        }
+                    }
+                }
+
+                // Active / Latest versions summary + action buttons
+                HorizontalLayout {
+                    spacing: 16px;
+                    alignment: space-between;
+
+                    HorizontalLayout {
+                        spacing: 20px;
+                        VerticalLayout {
+                            spacing: 2px;
+                            Text {
+                                text: Strings.label-active-version;
+                                font-size: 11px;
+                                color: Theme.text-tertiary;
+                            }
+                            Text {
+                                text: root.ytdlp-active-version;
+                                font-size: 14px;
+                                font-weight: 700;
+                                color: Theme.text-primary;
+                            }
+                        }
+                        VerticalLayout {
+                            spacing: 2px;
+                            Text {
+                                text: Strings.label-latest-version;
+                                font-size: 11px;
+                                color: Theme.text-tertiary;
+                            }
+                            Text {
+                                text: root.ytdlp-latest-version;
+                                font-size: 14px;
+                                font-weight: 700;
+                                color: root.ytdlp-update-available ? Theme.accent : Theme.text-primary;
+                            }
+                        }
+                    }
+
+                    HorizontalLayout {
+                        spacing: 8px;
+                        Button {
+                            text: Strings.btn-check-updates;
+                            enabled: !root.ytdlp-busy;
+                            clicked => { root.check-ytdlp-updates(); }
+                        }
+                        Button {
+                            text: Strings.btn-update-latest;
+                            primary: root.ytdlp-update-available;
+                            enabled: !root.ytdlp-busy;
+                            clicked => { root.update-ytdlp-latest(); }
+                        }
+                    }
+                }
+
+                // Auto-update toggle
+                HorizontalLayout {
+                    spacing: 10px;
+                    alignment: start;
+                    Switch {
+                        checked <=> root.ytdlp-auto-update;
+                        text: Strings.label-auto-update;
+                        toggled => {
+                            root.auto-update-toggled(root.ytdlp-auto-update);
+                        }
+                    }
+                }
+
+                // Version List
+                Text {
+                    text: Strings.label-versions-list;
+                    font-size: 12px;
+                    font-weight: 600;
+                    color: Theme.text-secondary;
+                }
+
+                Rectangle {
+                    height: 210px;
+                    background: Theme.bg-card-secondary;
+                    border-radius: 6px;
+                    border-width: 1px;
+                    border-color: Theme.border-subtle;
+                    clip: true;
+
+                    ScrollView {
+                        VerticalLayout {
+                            padding: 4px;
+                            spacing: 4px;
+                            alignment: start;
+
+                            for ver in root.ytdlp-versions : Rectangle {
+                                height: 38px;
+                                border-radius: 5px;
+                                background: ver.is-active ? Theme.accent-subtle : Theme.bg-card;
+                                border-width: 1px;
+                                border-color: ver.is-active ? Theme.accent : Theme.border-subtle;
+
+                                HorizontalLayout {
+                                    padding-left: 12px;
+                                    padding-right: 10px;
+                                    spacing: 8px;
+
+                                    Text {
+                                        text: ver.tag;
+                                        font-size: 13px;
+                                        font-weight: 600;
+                                        color: Theme.text-primary;
+                                        vertical-alignment: center;
+                                        min-width: 96px;
+                                    }
+
+                                    Text {
+                                        text: ver.published-at;
+                                        font-size: 11px;
+                                        color: Theme.text-tertiary;
+                                        vertical-alignment: center;
+                                        horizontal-stretch: 1;
+                                        overflow: elide;
+                                    }
+
+                                    if ver.is-installed : Rectangle {
+                                        height: 20px;
+                                        border-radius: 10px;
+                                        background: Theme.neutral-bg;
+                                        HorizontalLayout {
+                                            padding-left: 8px;
+                                            padding-right: 8px;
+                                            Text {
+                                                text: Strings.badge-installed;
+                                                font-size: 10px;
+                                                font-weight: 600;
+                                                color: Theme.neutral-fg;
+                                                vertical-alignment: center;
+                                            }
+                                        }
+                                    }
+
+                                    if ver.is-pinned : Rectangle {
+                                        height: 20px;
+                                        border-radius: 10px;
+                                        background: Theme.warning-bg;
+                                        HorizontalLayout {
+                                            padding-left: 8px;
+                                            padding-right: 8px;
+                                            Text {
+                                                text: Strings.badge-pinned;
+                                                font-size: 10px;
+                                                font-weight: 600;
+                                                color: Theme.warning-fg;
+                                                vertical-alignment: center;
+                                            }
+                                        }
+                                    }
+
+                                    if ver.is-active : Rectangle {
+                                        height: 22px;
+                                        border-radius: 11px;
+                                        background: Theme.success-bg;
+                                        HorizontalLayout {
+                                            padding-left: 10px;
+                                            padding-right: 10px;
+                                            Text {
+                                                text: Strings.badge-active;
+                                                font-size: 11px;
+                                                font-weight: 600;
+                                                color: Theme.success-fg;
+                                                vertical-alignment: center;
+                                            }
+                                        }
+                                    }
+
+                                    if !ver.is-active && (ver.is-installed || ver.can-download) : Button {
+                                        text: Strings.btn-activate-rollback;
+                                        enabled: !root.ytdlp-busy;
+                                        clicked => {
+                                            root.activate-ytdlp-version(ver.tag);
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Bundled & Runtime Libraries Card
+        FluentCard {
+            VerticalLayout {
+                padding: 16px;
+                spacing: 10px;
+
+                Text {
+                    text: Strings.settings-runtime-title;
+                    font-size: 14px;
+                    font-weight: 700;
+                    color: Theme.text-primary;
+                }
+
+                // FFmpeg row
+                Rectangle {
+                    height: 48px;
+                    background: Theme.bg-card-secondary;
+                    border-radius: 6px;
+                    border-width: 1px;
+                    border-color: Theme.border-subtle;
+
+                    HorizontalLayout {
+                        padding-left: 12px;
+                        padding-right: 12px;
+                        spacing: 12px;
+
+                        VerticalLayout {
+                            alignment: center;
+                            horizontal-stretch: 1;
+                            spacing: 2px;
+                            Text {
+                                text: Strings.label-ffmpeg;
+                                font-size: 12px;
+                                font-weight: 600;
+                                color: Theme.text-primary;
+                            }
+                            Text {
+                                text: root.ffmpeg-path;
+                                font-size: 11px;
+                                color: Theme.text-tertiary;
+                                overflow: elide;
+                            }
+                        }
+
+                        VerticalLayout {
+                            alignment: center;
+                            Rectangle {
+                                height: 22px;
+                                border-radius: 11px;
+                                background: root.ffmpeg-ready ? Theme.success-bg : Theme.error-bg;
+                                HorizontalLayout {
+                                    padding-left: 10px;
+                                    padding-right: 10px;
+                                    Text {
+                                        text: root.ffmpeg-status;
+                                        font-size: 11px;
+                                        font-weight: 600;
+                                        color: root.ffmpeg-ready ? Theme.success-fg : Theme.error-fg;
+                                        vertical-alignment: center;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Deno row
+                Rectangle {
+                    height: 48px;
+                    background: Theme.bg-card-secondary;
+                    border-radius: 6px;
+                    border-width: 1px;
+                    border-color: Theme.border-subtle;
+
+                    HorizontalLayout {
+                        padding-left: 12px;
+                        padding-right: 12px;
+                        spacing: 12px;
+
+                        VerticalLayout {
+                            alignment: center;
+                            horizontal-stretch: 1;
+                            spacing: 2px;
+                            Text {
+                                text: Strings.label-deno;
+                                font-size: 12px;
+                                font-weight: 600;
+                                color: Theme.text-primary;
+                            }
+                            Text {
+                                text: root.deno-path;
+                                font-size: 11px;
+                                color: Theme.text-tertiary;
+                                overflow: elide;
+                            }
+                        }
+
+                        VerticalLayout {
+                            alignment: center;
+                            Rectangle {
+                                height: 22px;
+                                border-radius: 11px;
+                                background: root.deno-ready ? Theme.success-bg : Theme.warning-bg;
+                                HorizontalLayout {
+                                    padding-left: 10px;
+                                    padding-right: 10px;
+                                    Text {
+                                        text: root.deno-status;
+                                        font-size: 11px;
+                                        font-weight: 600;
+                                        color: root.deno-ready ? Theme.success-fg : Theme.warning-fg;
+                                        vertical-alignment: center;
+                                    }
+                                }
+                            }
+                        }
+
+                        VerticalLayout {
+                            alignment: center;
+                            Button {
+                                text: Strings.btn-install-repair;
+                                enabled: !root.deno-busy;
+                                clicked => { root.install-repair-deno(); }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
