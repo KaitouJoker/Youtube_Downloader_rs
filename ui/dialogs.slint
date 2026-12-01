@@ -1,5 +1,12 @@
-import { Button, LineEdit, TextEdit, ListView } from "std-widgets.slint";
-import { Theme, Strings, FluentCard, FluentCheckBox } from "theme.slint";
+import { TextEdit, ListView } from "std-widgets.slint";
+import {
+    Theme,
+    Strings,
+    FluentButton,
+    FluentCard,
+    FluentCheckBox,
+    FluentLineEdit,
+} from "theme.slint";
 import { PlaylistRowData } from "types.slint";
 
 export component AddMultipleDialog inherits Rectangle {
@@ -39,8 +46,9 @@ export component AddMultipleDialog inherits Rectangle {
                     color: Theme.text-primary;
                     vertical-alignment: center;
                 }
-                Button {
+                FluentButton {
                     text: "✕";
+                    horizontal-padding: 10px * Theme.ui-scale;
                     clicked => { root.close(); }
                 }
             }
@@ -54,6 +62,7 @@ export component AddMultipleDialog inherits Rectangle {
 
             TextEdit {
                 text <=> root.text-value;
+                font-size: 13px * Theme.ui-scale;
                 vertical-stretch: 1;
                 horizontal-stretch: 1;
             }
@@ -62,11 +71,11 @@ export component AddMultipleDialog inherits Rectangle {
                 alignment: end;
                 spacing: 8px;
 
-                Button {
+                FluentButton {
                     text: Strings.btn-modal-cancel;
                     clicked => { root.close(); }
                 }
-                Button {
+                FluentButton {
                     text: Strings.btn-add-urls;
                     primary: true;
                     clicked => { root.submit(root.text-value); }
@@ -124,8 +133,9 @@ export component PlaylistDialog inherits Rectangle {
                     color: Theme.text-primary;
                     vertical-alignment: center;
                 }
-                Button {
+                FluentButton {
                     text: "✕";
+                    horizontal-padding: 10px * Theme.ui-scale;
                     enabled: !root.is-fetching;
                     clicked => { root.close(); }
                 }
@@ -134,7 +144,7 @@ export component PlaylistDialog inherits Rectangle {
             // Playlist URL input + Fetch
             HorizontalLayout {
                 spacing: 8px;
-                LineEdit {
+                FluentLineEdit {
                     text <=> root.playlist-url;
                     placeholder-text: Strings.playlist-url-placeholder;
                     enabled: !root.is-fetching;
@@ -145,7 +155,7 @@ export component PlaylistDialog inherits Rectangle {
                         }
                     }
                 }
-                Button {
+                FluentButton {
                     text: root.is-fetching ? Strings.btn-fetching : Strings.btn-fetch;
                     primary: true;
                     enabled: !root.is-fetching;
@@ -160,17 +170,17 @@ export component PlaylistDialog inherits Rectangle {
 
                 HorizontalLayout {
                     spacing: 6px;
-                    Button {
+                    FluentButton {
                         text: Strings.btn-select-all;
                         enabled: root.entries.length > 0 && !root.is-fetching;
                         clicked => { root.select-all(); }
                     }
-                    Button {
+                    FluentButton {
                         text: Strings.btn-deselect-all;
                         enabled: root.entries.length > 0 && !root.is-fetching;
                         clicked => { root.deselect-all(); }
                     }
-                    Button {
+                    FluentButton {
                         text: Strings.btn-select-missing;
                         enabled: root.entries.length > 0 && !root.is-fetching;
                         clicked => { root.select-missing(); }
@@ -263,11 +273,11 @@ export component PlaylistDialog inherits Rectangle {
                 alignment: end;
                 spacing: 8px;
 
-                Button {
+                FluentButton {
                     text: Strings.btn-modal-cancel;
                     clicked => { root.close(); }
                 }
-                Button {
+                FluentButton {
                     text: Strings.btn-add-selected;
                     primary: true;
                     enabled: root.entries.length > 0 && !root.is-fetching;

@@ -10,7 +10,7 @@ use std::collections::HashSet;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, LazyLock, Mutex};
 use std::time::Duration;
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, BufReader};
@@ -33,6 +33,49 @@ static RE_SPEED: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"at\s+([\d.]+\S+/s)").expect("valid regex"));
 static RE_EXTRACT_DEST: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"\[ExtractAudio\] Destination:\s+(.+)").expect("valid regex"));
+static RE_MERGER_DEST: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r#"\[Merger\] Merging formats into "(.+)""#).expect("valid regex")
+});
+static RE_MOVE_FILES: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r#"\[MoveFiles\] Moving file ".+?" to "(.+)""#).expect("valid regex")
+});
+static WORK_DIR_SEQ: AtomicU64 = AtomicU64::new(1);
+
+/// RAII guard for a per-download temporary working directory under `%TEMP%/youtube_downloader_rs_work`.
+///
+/// Automatically removes the temporary directory and all intermediate files (`.part`, `.ytdl`,
+/// `.info.json`, thumbnails, and temp remux outputs) when dropped across `Ok`, `Err`, and cancel paths.
+struct TempWorkDir {
+    path: PathBuf,
+}
+
+impl TempWorkDir {
+    fn new(item_id: u64) -> Result<Self, String> {
+        let seq = WORK_DIR_SEQ.fetch_add(1, Ordering::Relaxed);
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_nanos();
+        let root = std::env::temp_dir().join("youtube_downloader_rs_work");
+        let path = root.join(format!("dl_{}_{}_{}_{}", item_id, std::process::id(), nanos, seq));
+        std::fs::create_dir_all(&path)
+            .map_err(|e| format!("Failed to create temporary work directory: {e}"))?;
+        Ok(Self { path })
+    }
+
+    fn path(&self) -> &Path {
+        &self.path
+    }
+}
+
+impl Drop for TempWorkDir {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.path);
+        if let Some(parent) = self.path.parent() {
+            let _ = std::fs::remove_dir(parent);
+        }
+    }
+}
 
 /// Shared cancellation controller for active download queues.
 ///
@@ -824,6 +867,11 @@ pub fn parse_progress_line(line: &str, item: &mut QueueItem, is_mp3: bool) {
     }
 
     if !is_mp3 && (line.contains("[Merger]") || line.contains("Merging")) {
+        if item.output_path.is_none() {
+            if let Some(caps) = RE_MERGER_DEST.captures(line) {
+                item.output_path = Some(PathBuf::from(caps[1].trim()));
+            }
+        }
         item.stage = DownloadStage::Merging;
         item.stage_progress = 0.5;
         item.overall_progress = 0.90;
@@ -853,10 +901,16 @@ pub fn parse_progress_line(line: &str, item: &mut QueueItem, is_mp3: bool) {
     if let Some(caps) = RE_EXTRACT_DEST.captures(line) {
         item.output_path = Some(PathBuf::from(caps[1].trim()));
     }
+    if let Some(caps) = RE_MOVE_FILES.captures(line) {
+        item.output_path = Some(PathBuf::from(caps[1].trim()));
+    }
 
     if line.contains("[FixupM3u8]")
         || line.contains("[ExtractAudio]")
         || line.contains("[FFmpegMetadata]")
+        || line.contains("[Metadata]")
+        || line.contains("[EmbedThumbnail]")
+        || line.contains("[MoveFiles]")
     {
         if is_mp3 {
             item.stage = DownloadStage::Mp3Download;
@@ -871,17 +925,24 @@ pub fn parse_progress_line(line: &str, item: &mut QueueItem, is_mp3: bool) {
     }
 }
 
+fn has_ffprobe_near(ffmpeg: Option<&Path>) -> bool {
+    let Some(ffmpeg_path) = ffmpeg else {
+        return false;
+    };
+    let Some(dir) = ffmpeg_path.parent() else {
+        return false;
+    };
+    let probe_name = if cfg!(windows) { "ffprobe.exe" } else { "ffprobe" };
+    dir.join(probe_name).is_file()
+}
+
 fn build_yt_dlp_download_args(
     item: &QueueItem,
     options: &DownloadOptions,
     ffmpeg: Option<&Path>,
+    work_dir: &Path,
 ) -> Vec<String> {
     let is_mp3 = item.output_format.is_audio_only();
-    let output_template = options
-        .save_dir
-        .join("%(title)s_%(uploader)s.%(ext)s")
-        .to_string_lossy()
-        .to_string();
 
     let mut args: Vec<String> = Vec::new();
     if is_mp3 {
@@ -910,7 +971,30 @@ fn build_yt_dlp_download_args(
             ext.to_string(),
             "--recode-video".to_string(),
             ext.to_string(),
+            "--embed-metadata".to_string(),
         ]);
+
+        match item.output_format {
+            crate::types::OutputFormat::Mp4 => {
+                args.push("--embed-thumbnail".to_string());
+            }
+            crate::types::OutputFormat::Mkv => {
+                // yt-dlp's EmbedThumbnailPP for MKV requires ffprobe alongside ffmpeg.
+                // When only embedded ffmpeg.exe is present (no ffprobe), fetch thumbnail
+                // into work_dir and attach it via ffmpeg.exe in post_process_mkv_thumbnail.
+                if ffmpeg.is_none() || has_ffprobe_near(ffmpeg) {
+                    args.push("--embed-thumbnail".to_string());
+                } else {
+                    args.extend([
+                        "--write-thumbnail".to_string(),
+                        "--convert-thumbnails".to_string(),
+                        "png".to_string(),
+                    ]);
+                }
+            }
+            // WebM container in yt-dlp rejects --embed-thumbnail; keep --embed-metadata only.
+            crate::types::OutputFormat::Webm | crate::types::OutputFormat::Mp3 => {}
+        }
     }
 
     if let Some(ffmpeg_path) = ffmpeg {
@@ -928,8 +1012,16 @@ fn build_yt_dlp_download_args(
     }
 
     args.extend([
+        "-P".to_string(),
+        format!("home:{}", options.save_dir.display()),
+        "-P".to_string(),
+        format!("temp:{}", work_dir.display()),
+        "-P".to_string(),
+        format!("thumbnail:{}", work_dir.display()),
+        "-P".to_string(),
+        format!("infojson:{}", work_dir.display()),
         "-o".to_string(),
-        output_template,
+        "%(title)s_%(uploader)s.%(ext)s".to_string(),
         "--encoding".to_string(),
         "utf-8".to_string(),
         "--newline".to_string(),
@@ -965,34 +1057,128 @@ fn force_square_crop(thumb_path: &Path) -> Result<bool, String> {
     Ok(true)
 }
 
+fn path_with_stem_ext(dir: &Path, stem: &std::ffi::OsStr, ext: &str) -> PathBuf {
+    let mut name = stem.to_os_string();
+    name.push(".");
+    name.push(ext);
+    dir.join(name)
+}
+
+fn find_stem_file(
+    media_path: &Path,
+    work_dir: Option<&Path>,
+    extensions: &[&str],
+) -> Option<PathBuf> {
+    let stem = media_path.file_stem()?;
+    if let Some(wd) = work_dir {
+        for ext in extensions {
+            let candidate = path_with_stem_ext(wd, stem, ext);
+            if candidate.is_file() {
+                return Some(candidate);
+            }
+        }
+    }
+    for ext in extensions {
+        let candidate = media_path.with_extension(ext);
+        if candidate.is_file() {
+            return Some(candidate);
+        }
+    }
+    None
+}
+
+fn cleanup_sidecar_files(media_path: &Path, work_dir: Option<&Path>, extensions: &[&str]) {
+    let Some(stem) = media_path.file_stem() else {
+        return;
+    };
+    for ext in extensions {
+        if let Some(wd) = work_dir {
+            let p = path_with_stem_ext(wd, stem, ext);
+            if p.is_file() {
+                let _ = std::fs::remove_file(p);
+            }
+        }
+        let p = media_path.with_extension(ext);
+        if p.is_file() {
+            let _ = std::fs::remove_file(p);
+        }
+    }
+}
+
+fn replace_file_cross_drive(src: &Path, dst: &Path) -> std::io::Result<()> {
+    if std::fs::rename(src, dst).is_ok() {
+        return Ok(());
+    }
+    // `%TEMP%` (often C:) and `save_dir` (e.g. D:) can live on different volumes.
+    std::fs::copy(src, dst)?;
+    let _ = std::fs::remove_file(src);
+    Ok(())
+}
+
+async fn run_ffmpeg_replace(
+    ffmpeg_exe: &Path,
+    args: Vec<OsString>,
+    temp_out: &Path,
+    target_path: &Path,
+    deno: Option<&Path>,
+    yt_dlp: Option<&Path>,
+) {
+    let mut cmd = Command::new(ffmpeg_exe);
+    cmd.args(args)
+        .arg(temp_out)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    configure_subprocess(&mut cmd, yt_dlp, Some(ffmpeg_exe), deno);
+
+    if let Ok(child) = cmd.spawn() {
+        let res = tokio::time::timeout(Duration::from_secs(30), child.wait_with_output()).await;
+        if let Ok(Ok(out)) = res {
+            if out.status.success() && temp_out.is_file() {
+                let _ = replace_file_cross_drive(temp_out, target_path);
+                return;
+            }
+        }
+    }
+    if temp_out.is_file() {
+        let _ = std::fs::remove_file(temp_out);
+    }
+}
+
 /// Post-process an extracted MP3 file's thumbnail:
-/// - Checks `<stem>.info.json` for official topic tracks (`uploader.ends_with(" - Topic")` or
-///   `description.contains("Auto-generated by YouTube.")`).
+/// - Checks `<stem>.info.json` in `work_dir` (falling back to `mp3_path.parent()`) for official
+///   topic tracks (`uploader.ends_with(" - Topic")` or `description.contains("Auto-generated by YouTube.")`).
 /// - Center-crops `<stem>.png`/`.jpg`/`.webp` to 1:1 if official track and aspect ratio outside `[0.9, 1.1]`.
-/// - Embeds the cover art into the MP3 via `ffmpeg` (30s timeout) and atomically replaces the MP3.
-/// - Cleans up `.info.json` and thumbnail files.
+/// - Embeds the cover art into the MP3 via `ffmpeg` (30s timeout) using a temp file in `work_dir`
+///   and replaces `mp3_path` (cross-drive safe).
+/// - Cleans up `.info.json` and thumbnail files from both `work_dir` and `save_dir`.
+#[allow(dead_code)]
 pub async fn post_process_mp3_thumbnail(
     mp3_path: &Path,
     ffmpeg: Option<&Path>,
     deno: Option<&Path>,
     yt_dlp: Option<&Path>,
 ) {
+    post_process_mp3_thumbnail_with_work_dir(mp3_path, None, ffmpeg, deno, yt_dlp).await;
+}
+
+async fn post_process_mp3_thumbnail_with_work_dir(
+    mp3_path: &Path,
+    work_dir: Option<&Path>,
+    ffmpeg: Option<&Path>,
+    deno: Option<&Path>,
+    yt_dlp: Option<&Path>,
+) {
     if !mp3_path.is_file() {
+        cleanup_sidecar_files(
+            mp3_path,
+            work_dir,
+            &["info.json", "png", "webp", "jpg", "jpeg"],
+        );
         return;
     }
 
-    let thumb_path = [".png", ".jpg", ".webp"]
-        .into_iter()
-        .map(|ext| mp3_path.with_extension(&ext[1..]))
-        .find(|p| p.is_file());
-
-    let Some(thumb_path) = thumb_path else {
-        return;
-    };
-
-    let info_json_path = mp3_path.with_extension("info.json");
     let mut is_official_audio = false;
-    if info_json_path.is_file() {
+    if let Some(info_json_path) = find_stem_file(mp3_path, work_dir, &["info.json"]) {
         if let Ok(raw) = std::fs::read_to_string(&info_json_path) {
             if let Ok(info) = serde_json::from_str::<Value>(&raw) {
                 let uploader = info.get("uploader").and_then(|v| v.as_str()).unwrap_or("");
@@ -1007,66 +1193,122 @@ pub async fn post_process_mp3_thumbnail(
                 }
             }
         }
-        let _ = std::fs::remove_file(&info_json_path);
     }
 
-    if is_official_audio {
-        let thumb_clone = thumb_path.clone();
-        let _ = tokio::task::spawn_blocking(move || force_square_crop(&thumb_clone)).await;
-    }
+    let thumb_path = find_stem_file(mp3_path, work_dir, &["png", "jpg", "webp", "jpeg"]);
 
-    if let Some(ffmpeg_exe) = ffmpeg {
-        if thumb_path.is_file() {
-            let temp_mp3 = PathBuf::from(format!("{}.tmp_thumb.mp3", mp3_path.display()));
-            let mut cmd = Command::new(ffmpeg_exe);
-            cmd.arg("-i")
-                .arg(mp3_path)
-                .arg("-i")
-                .arg(&thumb_path)
-                .args([
-                    "-map",
-                    "0:a",
-                    "-map",
-                    "1:0",
-                    "-c",
-                    "copy",
-                    "-id3v2_version",
-                    "3",
-                    "-metadata:s:v",
-                    "title=Album cover",
-                    "-metadata:s:v",
-                    "comment=Cover (front)",
-                    "-disposition:v",
-                    "attached_pic",
-                    "-y",
-                ])
-                .arg(&temp_mp3)
-                .stdout(Stdio::piped())
-                .stderr(Stdio::piped());
-            configure_subprocess(&mut cmd, yt_dlp, Some(ffmpeg_exe), deno);
+    if let Some(ref thumb) = thumb_path {
+        if is_official_audio {
+            let thumb_clone = thumb.clone();
+            let _ = tokio::task::spawn_blocking(move || force_square_crop(&thumb_clone)).await;
+        }
 
-            if let Ok(child) = cmd.spawn() {
-                let res =
-                    tokio::time::timeout(Duration::from_secs(30), child.wait_with_output()).await;
-                if let Ok(Ok(out)) = res {
-                    if out.status.success() && temp_mp3.is_file() {
-                        let _ = std::fs::rename(&temp_mp3, mp3_path);
-                    } else if temp_mp3.is_file() {
-                        let _ = std::fs::remove_file(&temp_mp3);
-                    }
-                } else if temp_mp3.is_file() {
-                    let _ = std::fs::remove_file(&temp_mp3);
-                }
+        if let Some(ffmpeg_exe) = ffmpeg {
+            if thumb.is_file() {
+                let temp_mp3 = match work_dir {
+                    Some(wd) => wd.join("tmp_thumb.mp3"),
+                    None => PathBuf::from(format!("{}.tmp_thumb.mp3", mp3_path.display())),
+                };
+                let args: Vec<OsString> = vec![
+                    "-i".into(),
+                    mp3_path.as_os_str().to_os_string(),
+                    "-i".into(),
+                    thumb.as_os_str().to_os_string(),
+                    "-map".into(),
+                    "0:a".into(),
+                    "-map".into(),
+                    "1:0".into(),
+                    "-c".into(),
+                    "copy".into(),
+                    "-id3v2_version".into(),
+                    "3".into(),
+                    "-metadata:s:v".into(),
+                    "title=Album cover".into(),
+                    "-metadata:s:v".into(),
+                    "comment=Cover (front)".into(),
+                    "-disposition:v".into(),
+                    "attached_pic".into(),
+                    "-y".into(),
+                ];
+                run_ffmpeg_replace(ffmpeg_exe, args, &temp_mp3, mp3_path, deno, yt_dlp).await;
             }
         }
     }
 
-    for ext in ["png", "webp", "jpg", "jpeg"] {
-        let p = mp3_path.with_extension(ext);
-        if p.is_file() {
-            let _ = std::fs::remove_file(p);
+    cleanup_sidecar_files(
+        mp3_path,
+        work_dir,
+        &["info.json", "png", "webp", "jpg", "jpeg"],
+    );
+}
+
+async fn post_process_mkv_thumbnail(
+    mkv_path: &Path,
+    work_dir: Option<&Path>,
+    ffmpeg: Option<&Path>,
+    deno: Option<&Path>,
+    yt_dlp: Option<&Path>,
+) {
+    if !mkv_path.is_file() {
+        cleanup_sidecar_files(mkv_path, work_dir, &["png", "webp", "jpg", "jpeg"]);
+        return;
+    }
+
+    if let (Some(ffmpeg_exe), Some(thumb)) = (
+        ffmpeg,
+        find_stem_file(mkv_path, work_dir, &["png", "jpg", "webp", "jpeg"]),
+    ) {
+        let ext = thumb
+            .extension()
+            .and_then(|e| e.to_str())
+            .unwrap_or("png")
+            .to_ascii_lowercase();
+        let (mime, filename) = match ext.as_str() {
+            "jpg" | "jpeg" => ("image/jpeg", "cover.jpg"),
+            "webp" => ("image/webp", "cover.webp"),
+            _ => ("image/png", "cover.png"),
+        };
+        let temp_mkv = match work_dir {
+            Some(wd) => wd.join("tmp_thumb.mkv"),
+            None => PathBuf::from(format!("{}.tmp_thumb.mkv", mkv_path.display())),
+        };
+        let args: Vec<OsString> = vec![
+            "-i".into(),
+            mkv_path.as_os_str().to_os_string(),
+            "-c".into(),
+            "copy".into(),
+            "-attach".into(),
+            thumb.as_os_str().to_os_string(),
+            "-metadata:s:t".into(),
+            format!("mimetype={mime}").into(),
+            "-metadata:s:t".into(),
+            format!("filename={filename}").into(),
+            "-y".into(),
+        ];
+        run_ffmpeg_replace(ffmpeg_exe, args, &temp_mkv, mkv_path, deno, yt_dlp).await;
+    }
+
+    cleanup_sidecar_files(mkv_path, work_dir, &["png", "webp", "jpg", "jpeg"]);
+}
+
+fn resolve_output_path_in_save_dir(
+    output_path: Option<&PathBuf>,
+    work_dir: &Path,
+    save_dir: &Path,
+) -> Option<PathBuf> {
+    let path = output_path?;
+    if path.is_file() {
+        return Some(path.clone());
+    }
+    if path.starts_with(work_dir) {
+        if let Some(name) = path.file_name() {
+            let candidate = save_dir.join(name);
+            if candidate.is_file() {
+                return Some(candidate);
+            }
         }
     }
+    None
 }
 
 async fn finish_cancelled_child(
@@ -1137,7 +1379,19 @@ pub async fn download_item(
         cb(item);
     }
 
-    let args = build_yt_dlp_download_args(item, options, ffmpeg);
+    let work_dir = match TempWorkDir::new(item.id) {
+        Ok(dir) => dir,
+        Err(msg) => {
+            item.stage = DownloadStage::Error;
+            item.error_msg = msg;
+            if let Some(cb) = on_update {
+                cb(item);
+            }
+            return Err(item.error_msg.clone());
+        }
+    };
+
+    let args = build_yt_dlp_download_args(item, options, ffmpeg, work_dir.path());
     let mut cmd = Command::new(yt_dlp);
     cmd.args(&args)
         .stdout(Stdio::piped())
@@ -1245,9 +1499,37 @@ pub async fn download_item(
 
     match status {
         Ok(exit) if exit.success() => {
+            if let Some(resolved) = resolve_output_path_in_save_dir(
+                item.output_path.as_ref(),
+                work_dir.path(),
+                &options.save_dir,
+            ) {
+                item.output_path = Some(resolved);
+            }
             if is_mp3 {
                 if let Some(mp3_path) = item.output_path.clone() {
-                    post_process_mp3_thumbnail(&mp3_path, ffmpeg, deno, Some(yt_dlp)).await;
+                    post_process_mp3_thumbnail_with_work_dir(
+                        &mp3_path,
+                        Some(work_dir.path()),
+                        ffmpeg,
+                        deno,
+                        Some(yt_dlp),
+                    )
+                    .await;
+                }
+            } else if item.output_format == crate::types::OutputFormat::Mkv
+                && ffmpeg.is_some()
+                && !has_ffprobe_near(ffmpeg)
+            {
+                if let Some(mkv_path) = item.output_path.clone() {
+                    post_process_mkv_thumbnail(
+                        &mkv_path,
+                        Some(work_dir.path()),
+                        ffmpeg,
+                        deno,
+                        Some(yt_dlp),
+                    )
+                    .await;
                 }
             }
             item.stage = DownloadStage::Done;
@@ -1754,6 +2036,7 @@ mod tests {
     #[test]
     fn test_build_yt_dlp_download_args_video_and_mp3() {
         let save_dir = PathBuf::from("D:\\Downloads");
+        let work_dir = PathBuf::from("C:\\Temp\\work_1");
         let ffmpeg = PathBuf::from("D:\\bin\\ffmpeg.exe");
 
         let video_item = QueueItem::with_options(
@@ -1771,15 +2054,50 @@ mod tests {
             cookie_browser: CookieBrowser::Chrome,
             parallel_workers: 4,
         };
-        let v_args = build_yt_dlp_download_args(&video_item, &video_opts, Some(&ffmpeg));
+        let v_args = build_yt_dlp_download_args(&video_item, &video_opts, Some(&ffmpeg), &work_dir);
         assert!(v_args.windows(2).any(|w| w == ["-f", "bestvideo[height<=1440]+bestaudio/best[height<=1440]"]));
         assert!(v_args.windows(2).any(|w| w == ["--merge-output-format", "mp4"]));
         assert!(v_args.windows(2).any(|w| w == ["--recode-video", "mp4"]));
+        assert!(v_args.contains(&"--embed-metadata".to_string()));
+        assert!(v_args.contains(&"--embed-thumbnail".to_string()));
         assert!(v_args.windows(2).any(|w| w == ["--ffmpeg-location", "D:\\bin"]));
         assert!(v_args.windows(2).any(|w| w == ["--cookies-from-browser", "chrome"]));
+        assert!(v_args.windows(2).any(|w| w == ["-P", "home:D:\\Downloads"]));
+        assert!(v_args.windows(2).any(|w| w == ["-P", "temp:C:\\Temp\\work_1"]));
+        assert!(v_args.windows(2).any(|w| w == ["-P", "thumbnail:C:\\Temp\\work_1"]));
+        assert!(v_args.windows(2).any(|w| w == ["-P", "infojson:C:\\Temp\\work_1"]));
+        assert!(v_args.windows(2).any(|w| w == ["-o", "%(title)s_%(uploader)s.%(ext)s"]));
         assert!(v_args.windows(2).any(|w| w == ["--encoding", "utf-8"]));
         assert!(v_args.contains(&"--no-overwrites".to_string()));
         assert_eq!(v_args.last().map(String::as_str), Some("https://youtu.be/abc"));
+
+        let webm_item = QueueItem::with_options(
+            3,
+            "https://youtu.be/webm",
+            "WebM Video",
+            crate::types::OutputFormat::Webm,
+            Some(1080),
+            "FHD (1080P)",
+        );
+        let w_args = build_yt_dlp_download_args(&webm_item, &video_opts, Some(&ffmpeg), &work_dir);
+        assert!(w_args.windows(2).any(|w| w == ["--merge-output-format", "webm"]));
+        assert!(w_args.contains(&"--embed-metadata".to_string()));
+        assert!(!w_args.contains(&"--embed-thumbnail".to_string()));
+
+        let mkv_item = QueueItem::with_options(
+            4,
+            "https://youtu.be/mkv",
+            "MKV Video",
+            crate::types::OutputFormat::Mkv,
+            Some(1080),
+            "FHD (1080P)",
+        );
+        let mkv_no_ff = build_yt_dlp_download_args(&mkv_item, &video_opts, None, &work_dir);
+        assert!(mkv_no_ff.contains(&"--embed-metadata".to_string()));
+        assert!(mkv_no_ff.contains(&"--embed-thumbnail".to_string()));
+        let mkv_only_ffmpeg = build_yt_dlp_download_args(&mkv_item, &video_opts, Some(&ffmpeg), &work_dir);
+        assert!(mkv_only_ffmpeg.contains(&"--embed-metadata".to_string()));
+        assert!(mkv_only_ffmpeg.contains(&"--write-thumbnail".to_string()));
 
         let mp3_item = QueueItem::with_options(
             2,
@@ -1796,13 +2114,15 @@ mod tests {
             cookie_browser: CookieBrowser::None,
             parallel_workers: 2,
         };
-        let a_args = build_yt_dlp_download_args(&mp3_item, &mp3_opts, None);
+        let a_args = build_yt_dlp_download_args(&mp3_item, &mp3_opts, None, &work_dir);
         assert!(a_args.contains(&"-x".to_string()));
         assert!(a_args.windows(2).any(|w| w == ["--audio-format", "mp3"]));
         assert!(a_args.windows(2).any(|w| w == ["--convert-thumbnails", "png"]));
         assert!(a_args.windows(2).any(|w| w == ["--encoding", "utf-8"]));
         assert!(a_args.contains(&"--write-info-json".to_string()));
         assert!(!a_args.contains(&"--cookies-from-browser".to_string()));
+        assert!(a_args.windows(2).any(|w| w == ["-P", "thumbnail:C:\\Temp\\work_1"]));
+        assert!(a_args.windows(2).any(|w| w == ["-P", "infojson:C:\\Temp\\work_1"]));
     }
 
     #[test]
@@ -1814,6 +2134,7 @@ mod tests {
             cookie_browser: CookieBrowser::None,
             parallel_workers: 4,
         };
+        let work_dir = PathBuf::from("C:\\Temp\\work_mix");
 
         let mut item_mp4 = QueueItem::with_options(
             1,
@@ -1832,7 +2153,7 @@ mod tests {
             "",
         );
 
-        let args_1 = build_yt_dlp_download_args(&item_mp4, &shared_options, None);
+        let args_1 = build_yt_dlp_download_args(&item_mp4, &shared_options, None, &work_dir);
         assert!(args_1
             .windows(2)
             .any(|w| w == ["-f", "bestvideo[height<=1080]+bestaudio/best[height<=1080]"]));
@@ -1842,9 +2163,10 @@ mod tests {
         assert!(args_1
             .windows(2)
             .any(|w| w == ["--recode-video", "mp4"]));
+        assert!(args_1.contains(&"--embed-thumbnail".to_string()));
         assert!(!args_1.contains(&"-x".to_string()));
 
-        let args_2 = build_yt_dlp_download_args(&item_mp3, &shared_options, None);
+        let args_2 = build_yt_dlp_download_args(&item_mp3, &shared_options, None, &work_dir);
         assert!(args_2.contains(&"-x".to_string()));
         assert!(args_2.windows(2).any(|w| w == ["--audio-format", "mp3"]));
         assert!(!args_2.contains(&"-f".to_string()));
@@ -1855,6 +2177,66 @@ mod tests {
         assert_eq!(item_mp4.output_format, crate::types::OutputFormat::Mp4);
         assert_eq!(item_mp4.max_height, Some(1080));
         assert_eq!(item_mp4.resolution_label, "FHD (1080P)");
+    }
+
+    #[test]
+    fn test_temp_work_dir_raii_and_move_files_tracking() {
+        let created_path = {
+            let guard = TempWorkDir::new(42).expect("create TempWorkDir");
+            let p = guard.path().to_path_buf();
+            assert!(p.is_dir());
+            std::fs::write(p.join("partial.part"), b"part").unwrap();
+            p
+        };
+        assert!(!created_path.exists());
+
+        let mut item = QueueItem::new(7, "https://youtu.be/move", "Move Test");
+        parse_progress_line(
+            "[ExtractAudio] Destination: C:\\Temp\\work\\Track_Artist.mp3",
+            &mut item,
+            true,
+        );
+        assert_eq!(
+            item.output_path.as_deref(),
+            Some(Path::new("C:\\Temp\\work\\Track_Artist.mp3"))
+        );
+        parse_progress_line(
+            "[MoveFiles] Moving file \"C:\\Temp\\work\\Track_Artist.mp3\" to \"D:\\Save\\Track_Artist.mp3\"",
+            &mut item,
+            true,
+        );
+        assert_eq!(
+            item.output_path.as_deref(),
+            Some(Path::new("D:\\Save\\Track_Artist.mp3"))
+        );
+    }
+
+    #[tokio::test]
+    async fn test_post_process_mp3_cleans_work_and_save_dir() {
+        let save_dir = temp_dir("mp3_save");
+        let work_dir = temp_dir("mp3_work");
+        let mp3_path = save_dir.join("Track_Artist.mp3");
+        std::fs::write(&mp3_path, b"dummy_mp3").unwrap();
+        std::fs::write(work_dir.join("Track_Artist.png"), b"not_an_image").unwrap();
+        std::fs::write(
+            work_dir.join("Track_Artist.info.json"),
+            br#"{"uploader":"Artist - Topic","description":"Auto-generated by YouTube."}"#,
+        )
+        .unwrap();
+
+        post_process_mp3_thumbnail_with_work_dir(&mp3_path, Some(&work_dir), None, None, None).await;
+
+        let save_entries: Vec<String> = std::fs::read_dir(&save_dir)
+            .unwrap()
+            .filter_map(|e| e.ok())
+            .map(|e| e.file_name().to_string_lossy().to_string())
+            .collect();
+        assert_eq!(save_entries, vec!["Track_Artist.mp3".to_string()]);
+        assert!(!work_dir.join("Track_Artist.png").exists());
+        assert!(!work_dir.join("Track_Artist.info.json").exists());
+
+        let _ = std::fs::remove_dir_all(&save_dir);
+        let _ = std::fs::remove_dir_all(&work_dir);
     }
 
     #[test]
@@ -1891,5 +2273,166 @@ mod tests {
         assert!(cancel.is_cancelled());
         cancel.reset();
         assert!(!cancel.is_cancelled());
+    }
+
+    #[ignore = "requires network access and installed yt-dlp/ffmpeg/deno binaries"]
+    #[tokio::test]
+    async fn e2e_real_download_clean_save_dir() {
+        let local_app_data = PathBuf::from(std::env::var("LOCALAPPDATA").unwrap());
+        let yt_dlp = local_app_data
+            .join("youtube_downloader_rs")
+            .join("tools")
+            .join("yt-dlp")
+            .join("2026.11.23")
+            .join("yt-dlp.exe");
+        let ffmpeg = local_app_data
+            .join("youtube_downloader_rs")
+            .join("bin")
+            .join("ffmpeg.exe");
+        let deno = PathBuf::from("C:\\Users\\PC\\.deno\\bin\\deno.exe");
+        let ffprobe = PathBuf::from("D:\\FFmpeg\\bin\\ffprobe.exe");
+
+        assert!(yt_dlp.is_file(), "yt-dlp missing: {}", yt_dlp.display());
+        assert!(ffmpeg.is_file(), "ffmpeg missing: {}", ffmpeg.display());
+        assert!(deno.is_file(), "deno missing: {}", deno.display());
+
+        let save_dir = temp_dir("e2e_mp4_mp3");
+        let url = "https://youtu.be/8Cm-7oCq9HA";
+
+        let items = vec![
+            QueueItem::with_options(
+                101,
+                url,
+                "E2E MP4",
+                crate::types::OutputFormat::Mp4,
+                Some(360),
+                "360P",
+            ),
+            QueueItem::with_options(
+                102,
+                url,
+                "E2E MP3",
+                crate::types::OutputFormat::Mp3,
+                None,
+                "",
+            ),
+            QueueItem::with_options(
+                103,
+                url,
+                "E2E MKV",
+                crate::types::OutputFormat::Mkv,
+                Some(360),
+                "360P",
+            ),
+            QueueItem::with_options(
+                104,
+                url,
+                "E2E WebM",
+                crate::types::OutputFormat::Webm,
+                Some(360),
+                "360P",
+            ),
+        ];
+
+        let options = DownloadOptions {
+            output_format: crate::types::OutputFormat::Mp4,
+            max_height: Some(360),
+            save_dir: save_dir.clone(),
+            cookie_browser: CookieBrowser::None,
+            parallel_workers: 2,
+        };
+
+        let cancel = Arc::new(CancelControl::new());
+        let (done_items, log_path) = run_queue_downloads_with_log(
+            yt_dlp,
+            Some(ffmpeg),
+            Some(deno),
+            items,
+            options,
+            cancel,
+            |_| {},
+        )
+        .await;
+
+        for it in &done_items {
+            assert_eq!(
+                it.stage,
+                DownloadStage::Done,
+                "item {} failed: {}",
+                it.title,
+                it.error_msg
+            );
+        }
+        assert!(log_path.as_ref().is_some_and(|p| p.is_file()));
+
+        let mut files: Vec<String> = std::fs::read_dir(&save_dir)
+            .unwrap()
+            .filter_map(|e| e.ok())
+            .map(|e| e.file_name().to_string_lossy().to_string())
+            .collect();
+        files.sort();
+        println!("SAVE_DIR={}", save_dir.display());
+        for f in &files {
+            let meta = std::fs::metadata(save_dir.join(f)).unwrap();
+            println!("  FILE: {} ({} bytes)", f, meta.len());
+        }
+
+        assert_eq!(files.len(), 5, "unexpected files in save_dir: {files:?}");
+        assert!(files.iter().any(|f| f.ends_with(".mp4")));
+        assert!(files.iter().any(|f| f.ends_with(".mp3")));
+        assert!(files.iter().any(|f| f.ends_with(".mkv")));
+        assert!(files.iter().any(|f| f.ends_with(".webm")));
+        assert_eq!(
+            files
+                .iter()
+                .filter(|f| f.starts_with("download_log_") && f.ends_with(".txt"))
+                .count(),
+            1
+        );
+
+        let work_root = std::env::temp_dir().join("youtube_downloader_rs_work");
+        assert!(
+            !work_root.exists()
+                || std::fs::read_dir(&work_root)
+                    .map(|mut d| d.next().is_none())
+                    .unwrap_or(true),
+            "work_root not clean: {}",
+            work_root.display()
+        );
+
+        if ffprobe.is_file() {
+            for ext in [".mp4", ".mp3", ".mkv", ".webm"] {
+                let target = files.iter().find(|f| f.ends_with(ext)).unwrap();
+                let out = std::process::Command::new(&ffprobe)
+                    .args([
+                        "-v",
+                        "error",
+                        "-show_entries",
+                        "stream=index,codec_type,codec_name:stream_disposition=attached_pic:stream_tags=filename,mimetype",
+                        "-of",
+                        "compact",
+                    ])
+                    .arg(save_dir.join(target))
+                    .output()
+                    .unwrap();
+                let stdout = String::from_utf8_lossy(&out.stdout);
+                println!("FFPROBE {ext}: {}", stdout.trim());
+                if ext == ".mp4" || ext == ".mp3" {
+                    assert!(
+                        stdout.contains("attached_pic=1"),
+                        "{ext} missing attached_pic=1: {stdout}"
+                    );
+                }
+                if ext == ".mkv" {
+                    assert!(
+                        stdout.contains("filename=cover.png"),
+                        "mkv missing cover.png attachment: {stdout}"
+                    );
+                }
+            }
+        }
+
+        let _ = std::fs::remove_dir_all(&save_dir);
+        assert!(!save_dir.exists());
     }
 }

@@ -2,7 +2,7 @@
 
 **English** | [한국어](README_kr.md)
 
-A native Windows desktop YouTube downloader (`youtube_downloader_rs` `v0.1.1`) rewritten in Rust with a **Fluent Design** UI ([Slint](https://slint.dev/)), asynchronous download orchestration ([Tokio](https://tokio.rs/)), and self-contained runtime management — **no Python, Node.js, or external developer environment required**.
+A native Windows desktop YouTube downloader (`youtube_downloader_rs` `v0.1.2`) rewritten in Rust with a **Fluent Design** UI ([Slint](https://slint.dev/)), asynchronous download orchestration ([Tokio](https://tokio.rs/)), and self-contained runtime management — **no Python, Node.js, or external developer environment required**.
 
 ---
 
@@ -17,7 +17,7 @@ A native Windows desktop YouTube downloader (`youtube_downloader_rs` `v0.1.1`) r
   - **Managed `Deno` JS Runtime**: Detects an existing `deno.exe` or installs/repairs it in one click from Settings.
 - **High-Resolution & Audio Support**:
   - Analyzes available streams (`1440P`, `4K`, `8K`, fps, and video codec) with thumbnail preview and metadata.
-  - Outputs **MP4**, **MKV**, **WebM**, or **MP3** (with ID3 metadata and automatic `1:1` square-cropped cover art embedding for official YouTube Topic / auto-generated music tracks).
+  - Outputs **MP4**, **MKV**, **WebM**, or **MP3** — embedding metadata and cover thumbnails for **MP4**/**MKV** videos, metadata for **WebM**, and ID3 metadata with automatic `1:1` square-cropped cover art for official YouTube Topic / auto-generated **MP3** tracks.
   - Supports browser cookies (`chrome`, `edge`, `firefox`, `brave`, `opera`, `vivaldi`, `safari`).
 - **Parallel Queue & Playlist Tools**:
   - Configurable `1–32` concurrent download workers with real-time per-item and overall progress, speed readouts, per-row/bulk error retry, clean process-tree cancellation, and `download_log_YYYYMMDD_HHMMSS.txt` reports.
@@ -31,7 +31,7 @@ A native Windows desktop YouTube downloader (`youtube_downloader_rs` `v0.1.1`) r
 
 ### Option 1: Run the Standalone Windows Executable (Recommended)
 
-1. Download `youtube_downloader_rs.exe` from the [Releases](Release/Release%20v0.1.1.md) page.
+1. Download `youtube_downloader_rs.exe` from the [Releases](Release/Release%20v0.1.2.md) page.
 2. Double-click `youtube_downloader_rs.exe` — **no Python, Node.js, FFmpeg, or other developer tools need to be pre-installed**.
 3. On first run, the app automatically prepares its local runtime components under `%LOCALAPPDATA%\youtube_downloader_rs\`:
    - **FFmpeg (`9.0.2`)** is extracted automatically from the executable to `%LOCALAPPDATA%\youtube_downloader_rs\bin\ffmpeg.exe` (verified with `ffmpeg.stamp`).

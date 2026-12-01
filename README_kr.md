@@ -2,7 +2,7 @@
 
 [English](README.md) | **한국어**
 
-기존 Python 기반 `Youtube_Downloader`를 Rust와 **Fluent Design** UI([Slint](https://slint.dev/)), 비동기 런타임([Tokio](https://tokio.rs/))으로 네이티브 포팅한 Windows 데스크톱 YouTube 다운로더(`youtube_downloader_rs` `v0.1.1`)입니다. **Python, Node.js 등 별도의 개발 환경 없이** 단독 실행 파일 하나로 바로 사용할 수 있습니다.
+기존 Python 기반 `Youtube_Downloader`를 Rust와 **Fluent Design** UI([Slint](https://slint.dev/)), 비동기 런타임([Tokio](https://tokio.rs/))으로 네이티브 포팅한 Windows 데스크톱 YouTube 다운로더(`youtube_downloader_rs` `v0.1.2`)입니다. **Python, Node.js 등 별도의 개발 환경 없이** 단독 실행 파일 하나로 바로 사용할 수 있습니다.
 
 ---
 
@@ -17,7 +17,7 @@
   - **`Deno` JS 런타임 자동 설치/복구**: 기존 설치된 `deno.exe`를 자동 탐지하며, 없을 경우 설정에서 클릭 한 번으로 다운로드 및 설치할 수 있습니다.
 - **고해상도 영상 및 MP3 오디오 지원**:
   - 영상 분석을 통해 `1440P` / `4K` / `8K` 등 지원 해상도, 프레임(fps), 비디오 코덱, 썸네일, 채널/조회수/길이 정보를 확인합니다.
-  - **MP4**, **MKV**, **WebM**, **MP3** 출력을 지원하며, MP3 저장 시 메타데이터와 함께 공식 음원(Topic / 자동 생성 트랙)의 경우 썸네일을 `1:1` 정사각형으로 크롭하여 커버 아트로 삽입합니다.
+  - **MP4**, **MKV**, **WebM**, **MP3** 출력을 지원하며, **MP4**·**MKV** 영상의 썸네일·메타데이터 임베딩(**WebM**은 메타데이터 임베딩)과 공식 음원(Topic / 자동 생성 트랙) **MP3**의 ID3 메타데이터 및 `1:1` 정사각형 커버 아트 삽입을 지원합니다.
   - 브라우저 쿠키 연동(`chrome`, `edge`, `firefox`, `brave`, `opera`, `vivaldi`, `safari`)을 지원합니다.
 - **병렬 대기열 및 플레이리스트 도구**:
   - 동시 작업 수(`1~32`) 조절, 항목별/전체 진행률 및 속도(십진 단위 `KB`/`MB`/`GB`/`TB`) 표시, 오류 재시도, 프로세스 트리 전체 중단(`taskkill /T /F`), 완료 로그(`download_log_YYYYMMDD_HHMMSS.txt`) 저장을 지원합니다.
@@ -31,7 +31,7 @@
 
 ### 방법 1: Windows 단독 실행 파일 사용 (권장)
 
-1. [릴리스 노트](Release/Release%20v0.1.1.md) 또는 배포 패키지에서 `youtube_downloader_rs.exe`를 내려받습니다.
+1. [릴리스 노트](Release/Release%20v0.1.2.md) 또는 배포 패키지에서 `youtube_downloader_rs.exe`를 내려받습니다.
 2. `youtube_downloader_rs.exe`를 바로 실행합니다. **Python, Node.js, FFmpeg 등을 미리 설치할 필요가 없습니다.**
 3. 첫 실행 시 필요한 런타임 파일이 `%LOCALAPPDATA%\youtube_downloader_rs\` 아래에 자동으로 준비됩니다:
    - **FFmpeg (`9.0.2`)**: 실행 파일 내장 데이터에서 `%LOCALAPPDATA%\youtube_downloader_rs\bin\ffmpeg.exe`로 자동 추출됩니다(`ffmpeg.stamp`로 버전 무결성 확인).

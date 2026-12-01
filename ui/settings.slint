@@ -1,5 +1,12 @@
-import { Button, Switch, ScrollView } from "std-widgets.slint";
-import { Theme, Strings, FluentCard, SegmentedTabButton } from "theme.slint";
+import { ScrollView } from "std-widgets.slint";
+import {
+    Theme,
+    Strings,
+    FluentButton,
+    FluentCard,
+    FluentSwitch,
+    SegmentedTabButton,
+} from "theme.slint";
 import { YtDlpVersionRowData } from "types.slint";
 
 export component SettingsPage inherits ScrollView {
@@ -178,10 +185,11 @@ export component SettingsPage inherits ScrollView {
                     HorizontalLayout {
                         spacing: 6px;
 
-                        Button {
+                        FluentButton {
                             text: "−";
                             min-width: 36px * Theme.ui-scale;
                             min-height: 32px * Theme.ui-scale;
+                            horizontal-padding: 8px * Theme.ui-scale;
                             enabled: Theme.ui-scale > 0.805;
                             clicked => { root.ui-scale-delta(-0.05); }
                         }
@@ -209,15 +217,16 @@ export component SettingsPage inherits ScrollView {
                             }
                         }
 
-                        Button {
+                        FluentButton {
                             text: "+";
                             min-width: 36px * Theme.ui-scale;
                             min-height: 32px * Theme.ui-scale;
+                            horizontal-padding: 8px * Theme.ui-scale;
                             enabled: Theme.ui-scale < 1.495;
                             clicked => { root.ui-scale-delta(0.05); }
                         }
 
-                        Button {
+                        FluentButton {
                             text: Strings.btn-reset-scale;
                             min-height: 32px * Theme.ui-scale;
                             enabled: Math.abs(Theme.ui-scale - 1.0) > 0.005;
@@ -313,12 +322,12 @@ export component SettingsPage inherits ScrollView {
                             }
                         }
                     }
-                    Button {
+                    FluentButton {
                         text: Strings.btn-change;
                         min-height: 32px * Theme.ui-scale;
                         clicked => { root.change-save-dir(); }
                     }
-                    Button {
+                    FluentButton {
                         text: Strings.btn-open-folder;
                         min-height: 32px * Theme.ui-scale;
                         clicked => { root.open-save-dir(); }
@@ -400,13 +409,13 @@ export component SettingsPage inherits ScrollView {
 
                     HorizontalLayout {
                         spacing: 8px;
-                        Button {
+                        FluentButton {
                             text: Strings.btn-check-updates;
                             min-height: 32px * Theme.ui-scale;
                             enabled: !root.ytdlp-busy;
                             clicked => { root.check-ytdlp-updates(); }
                         }
-                        Button {
+                        FluentButton {
                             text: Strings.btn-update-latest;
                             min-height: 32px * Theme.ui-scale;
                             primary: root.ytdlp-update-available;
@@ -420,7 +429,7 @@ export component SettingsPage inherits ScrollView {
                 HorizontalLayout {
                     spacing: 10px;
                     alignment: start;
-                    Switch {
+                    FluentSwitch {
                         checked <=> root.ytdlp-auto-update;
                         text: Strings.label-auto-update;
                         toggled => {
@@ -543,7 +552,7 @@ export component SettingsPage inherits ScrollView {
 
                                     if !ver.is-active && (ver.is-installed || ver.can-download) : VerticalLayout {
                                         alignment: center;
-                                        Button {
+                                        FluentButton {
                                             text: Strings.btn-activate-rollback;
                                             min-height: 28px * Theme.ui-scale;
                                             enabled: !root.ytdlp-busy;
@@ -683,7 +692,7 @@ export component SettingsPage inherits ScrollView {
 
                         VerticalLayout {
                             alignment: center;
-                            Button {
+                            FluentButton {
                                 text: Strings.btn-install-repair;
                                 min-height: 30px * Theme.ui-scale;
                                 enabled: !root.deno-busy;

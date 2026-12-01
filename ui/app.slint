@@ -1,14 +1,15 @@
 import {
-    Button,
-    ComboBox,
-    LineEdit,
     ListView,
     Palette,
     ProgressIndicator,
+    ScrollView,
 } from "std-widgets.slint";
 import {
+    FluentButton,
     FluentCard,
     FluentCheckBox,
+    FluentComboBox,
+    FluentLineEdit,
     FormatBadge,
     SegmentedTabButton,
     StageBadge,
@@ -274,49 +275,54 @@ export component AppWindow inherits Window {
         }
 
         // Page 0: Downloader
-        if root.active-tab == 0 : VerticalLayout {
-            padding: 14px;
-            spacing: 10px;
+        if root.active-tab == 0 : downloader-scroll := ScrollView {
             vertical-stretch: 1;
 
-            // 1. URL Bar Card
-            FluentCard {
-                HorizontalLayout {
-                    padding: 10px;
-                    spacing: 8px;
+            VerticalLayout {
+                width: max(self.min-width, downloader-scroll.visible-width);
+                min-height: downloader-scroll.visible-height;
+                padding: 12px;
+                spacing: 8px;
 
-                    LineEdit {
-                        text <=> root.url-text;
-                        placeholder-text: Strings.url-placeholder;
-                        horizontal-stretch: 1;
-                        enabled: !root.is-analyzing && !root.is-downloading;
-                        accepted => {
-                            if (!root.is-analyzing && !root.is-downloading) {
-                                root.analyze-clicked(root.url-text);
+                // 1. URL Bar Card
+                FluentCard {
+                    HorizontalLayout {
+                        padding: 10px;
+                        spacing: 8px;
+
+                        FluentLineEdit {
+                            text <=> root.url-text;
+                            placeholder-text: Strings.url-placeholder;
+                            horizontal-stretch: 1;
+                            enabled: !root.is-analyzing && !root.is-downloading;
+                            accepted => {
+                                if (!root.is-analyzing && !root.is-downloading) {
+                                    root.analyze-clicked(root.url-text);
+                                }
                             }
                         }
-                    }
 
-                    Button {
-                        text: root.is-analyzing ? Strings.btn-analyzing : Strings.btn-analyze;
-                        primary: true;
-                        enabled: !root.is-analyzing && !root.is-downloading;
-                        clicked => { root.analyze-clicked(root.url-text); }
-                    }
+                        FluentButton {
+                            text: root.is-analyzing ? Strings.btn-analyzing : Strings.btn-analyze;
+                            primary: true;
+                            enabled: !root.is-analyzing && !root.is-downloading;
+                            clicked => { root.analyze-clicked(root.url-text); }
+                        }
 
-                    Button {
-                        text: Strings.btn-download;
-                        primary: !root.is-downloading && root.queue-items.length > 0;
-                        enabled: !root.is-downloading && root.queue-items.length > 0;
-                        clicked => { root.download-clicked(); }
-                    }
+                        FluentButton {
+                            text: Strings.btn-download;
+                            primary: !root.is-downloading && root.queue-items.length > 0;
+                            enabled: !root.is-downloading && root.queue-items.length > 0;
+                            clicked => { root.download-clicked(); }
+                        }
 
-                    if root.is-downloading : Button {
-                        text: Strings.btn-cancel;
-                        clicked => { root.cancel-clicked(); }
+                        if root.is-downloading : FluentButton {
+                            text: Strings.btn-cancel;
+                            danger: true;
+                            clicked => { root.cancel-clicked(); }
+                        }
                     }
                 }
-            }
 
             // 2. Two-column Info & Options Cards
             HorizontalLayout {
@@ -324,7 +330,7 @@ export component AppWindow inherits Window {
 
                 // Left Card: Video Info
                 FluentCard {
-                    horizontal-stretch: 46;
+                    horizontal-stretch: 44;
                     VerticalLayout {
                         padding: 12px;
                         spacing: 10px;
@@ -404,7 +410,7 @@ export component AppWindow inherits Window {
 
                 // Right Card: Options
                 FluentCard {
-                    horizontal-stretch: 54;
+                    horizontal-stretch: 56;
                     VerticalLayout {
                         padding: 12px;
                         spacing: 7px;
@@ -427,7 +433,7 @@ export component AppWindow inherits Window {
                                     font-size: 11px * Theme.ui-scale;
                                     color: Theme.text-secondary;
                                 }
-                                ComboBox {
+                                FluentComboBox {
                                     model: root.resolution-model;
                                     current-index <=> root.resolution-index;
                                     enabled: !root.is-downloading;
@@ -444,7 +450,7 @@ export component AppWindow inherits Window {
                                     font-size: 11px * Theme.ui-scale;
                                     color: Theme.text-secondary;
                                 }
-                                ComboBox {
+                                FluentComboBox {
                                     model: root.format-model;
                                     current-index <=> root.format-index;
                                     enabled: !root.is-downloading;
@@ -485,12 +491,12 @@ export component AppWindow inherits Window {
                                         }
                                     }
                                 }
-                                Button {
+                                FluentButton {
                                     text: Strings.btn-change;
                                     enabled: !root.is-downloading;
                                     clicked => { root.change-save-dir(); }
                                 }
-                                Button {
+                                FluentButton {
                                     text: Strings.btn-open-folder;
                                     clicked => { root.open-save-dir(); }
                                 }
@@ -501,14 +507,14 @@ export component AppWindow inherits Window {
                         HorizontalLayout {
                             spacing: 10px;
                             VerticalLayout {
-                                horizontal-stretch: 1;
+                                horizontal-stretch: 11;
                                 spacing: 3px;
                                 Text {
                                     text: Strings.label-cookies;
                                     font-size: 11px * Theme.ui-scale;
                                     color: Theme.text-secondary;
                                 }
-                                ComboBox {
+                                FluentComboBox {
                                     model: root.cookie-model;
                                     current-index <=> root.cookie-index;
                                     enabled: !root.is-downloading;
@@ -518,7 +524,7 @@ export component AppWindow inherits Window {
                                 }
                             }
                             VerticalLayout {
-                                horizontal-stretch: 1;
+                                horizontal-stretch: 13;
                                 spacing: 3px;
                                 Text {
                                     text: Strings.label-workers;
@@ -526,14 +532,16 @@ export component AppWindow inherits Window {
                                     color: Theme.text-secondary;
                                 }
                                 HorizontalLayout {
-                                    spacing: 6px;
-                                    Button {
+                                    spacing: 4px * Theme.ui-scale;
+                                    FluentButton {
                                         text: "−";
+                                        min-width: 28px * Theme.ui-scale;
+                                        horizontal-padding: 6px * Theme.ui-scale;
                                         enabled: !root.is-downloading && root.parallel-workers > 1;
                                         clicked => { root.workers-delta(-1); }
                                     }
                                     Rectangle {
-                                        min-width: 34px * Theme.ui-scale;
+                                        min-width: 30px * Theme.ui-scale;
                                         min-height: 32px * Theme.ui-scale;
                                         background: Theme.bg-card-secondary;
                                         border-radius: 4px;
@@ -548,8 +556,10 @@ export component AppWindow inherits Window {
                                             vertical-alignment: center;
                                         }
                                     }
-                                    Button {
+                                    FluentButton {
                                         text: "+";
+                                        min-width: 28px * Theme.ui-scale;
+                                        horizontal-padding: 6px * Theme.ui-scale;
                                         enabled: !root.is-downloading && root.parallel-workers < 32;
                                         clicked => { root.workers-delta(1); }
                                     }
@@ -618,18 +628,18 @@ export component AppWindow inherits Window {
 
                             HorizontalLayout {
                                 spacing: 6px;
-                                Button {
+                                FluentButton {
                                     text: Strings.btn-add;
                                     clicked => { root.add-single-clicked(); }
                                 }
-                                Button {
+                                FluentButton {
                                     text: Strings.btn-add-multiple;
                                     clicked => {
                                         root.multi-modal-text = "";
                                         root.show-multi-modal = true;
                                     }
                                 }
-                                Button {
+                                FluentButton {
                                     text: Strings.btn-playlist;
                                     clicked => {
                                         root.show-playlist-modal = true;
@@ -641,22 +651,22 @@ export component AppWindow inherits Window {
                         HorizontalLayout {
                             alignment: end;
                             spacing: 6px;
-                            Button {
+                            FluentButton {
                                 text: Strings.btn-remove-selected;
                                 enabled: root.queue-items.length > 0;
                                 clicked => { root.remove-selected-clicked(); }
                             }
-                            Button {
+                            FluentButton {
                                 text: Strings.btn-clear-done;
                                 enabled: root.queue-items.length > 0;
                                 clicked => { root.clear-done-clicked(); }
                             }
-                            Button {
+                            FluentButton {
                                 text: Strings.btn-retry-errors;
                                 enabled: root.queue-items.length > 0;
                                 clicked => { root.retry-errors-clicked(); }
                             }
-                            Button {
+                            FluentButton {
                                 text: Strings.btn-clear-all;
                                 enabled: root.queue-items.length > 0;
                                 clicked => { root.clear-all-clicked(); }
@@ -667,6 +677,7 @@ export component AppWindow inherits Window {
                     // Scrollable Queue List
                     Rectangle {
                         vertical-stretch: 1;
+                        min-height: 112px * Theme.ui-scale;
                         background: Theme.bg-card-secondary;
                         border-radius: 6px;
                         border-width: 1px;
@@ -778,8 +789,9 @@ export component AppWindow inherits Window {
 
                                     if item.is-error : VerticalLayout {
                                         alignment: center;
-                                        Button {
+                                        FluentButton {
                                             text: Strings.btn-retry;
+                                            min-height: 28px * Theme.ui-scale;
                                             clicked => { root.queue-retry-row(idx); }
                                         }
                                     }
@@ -891,6 +903,7 @@ export component AppWindow inherits Window {
                         overflow: elide;
                     }
                 }
+            }
             }
         }
 
